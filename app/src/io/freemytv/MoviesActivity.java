@@ -1074,7 +1074,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                 return;
             }
             typing = true;   // a catalog update mustn't rebuild the panel (and the address) away
-            phoneBtn.setText("📱  Aberto no celular por 10 minutos");
+            phoneBtn.setText("📱  Aberto por 10 minutos");
             phoneInfo.setText("No celular, no mesmo Wi-Fi da TV, abra:\n" + at + "\n\nCódigo: " + phone.code());
         });
         p.addView(phoneBtn, ui.margins(WRAP, WRAP, 0, 0, 0, 10));
