@@ -386,18 +386,30 @@ final class Iptv {
 
     /** Checks the account, saves it as a new list and downloads its catalog. done(null) on success, else the error to show. */
     void add(String name, String server, String user, String pass, Movies.Callback<String> done) {
-        String srv = server.trim();
-        if (!srv.isEmpty() && !srv.startsWith("http")) srv = "http://" + srv;
+        String[] link = parseLink(server);
+        if (link != null) {   // the whole M3U link the provider sent: server, user and password come from it
+            server = link[0];
+            if (user.trim().isEmpty()) user = link[1];
+            if (pass.trim().isEmpty()) pass = link[2];
+        }
+        String srv = server.trim().replace(" ", "");
+        if (!srv.isEmpty() && !srv.toLowerCase(Locale.ROOT).startsWith("http")) srv = "http://" + srv;
+        srv = srv.replaceFirst("(?i)/(player_api|get|xmltv|panel_api)\\.php.*$", "");
         while (srv.endsWith("/")) srv = srv.substring(0, srv.length() - 1);
         Source s = new Source();
         s.server = srv;
         s.user = user.trim();
-        s.pass = pass;
+        s.pass = pass.trim();   // a space the TV keyboard left at the end isn't part of the password
         s.name = name.trim();
         io.execute(() -> {
             String err = null;
             try {
-                if (s.server.isEmpty() || s.user.isEmpty()) throw new IOException("Preencha o servidor e o usuário.");
+                if (s.server.isEmpty()) throw new IOException("Coloque o servidor ou o link M3U da lista.");
+                if (s.user.isEmpty() || s.pass.isEmpty()) throw new IOException("Faltou o usuário ou a senha (ou cole o link M3U completo).");
+                synchronized (this) {
+                    for (Source x : sources)
+                        if (x.server.equalsIgnoreCase(s.server) && x.user.equals(s.user)) throw new IOException("Essa lista já está adicionada (" + x.name + ").");
+                }
                 login(s);
                 synchronized (this) {
                     int id = 1;
@@ -538,11 +550,50 @@ final class Iptv {
         String m = AppLog.redact(e.getMessage());
         if (e instanceof java.net.UnknownHostException) return "Servidor não encontrado. Confira o endereço.";
         if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException) return "O servidor não respondeu. Tente de novo.";
+        if (e instanceof javax.net.ssl.SSLException) return "O servidor recusou a conexão segura. Tente o endereço com http:// em vez de https://.";
         return m == null || m.isEmpty() ? "Não deu para conectar." : m;
     }
 
+    /**
+     * The parts of an Xtream link ("http://server:8080/get.php?username=U&password=P&type=m3u_plus", or player_api.php):
+     * {server, user, password}, or null when it isn't one.
+     */
+    static String[] parseLink(String text) {
+        if (text == null) return null;
+        String t = text.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)^([^?#\\s]+?)/*(?:/[^/?#]*\\.php)?\\?(.*)$").matcher(t);
+        if (!m.find()) return null;
+        String user = null, pass = null;
+        for (String part : m.group(2).split("&")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            String k = part.substring(0, eq).toLowerCase(Locale.ROOT), v = part.substring(eq + 1);
+            try { v = java.net.URLDecoder.decode(v, "UTF-8"); } catch (Exception ignored) {}
+            if (k.equals("username")) user = v.trim();
+            else if (k.equals("password")) pass = v.trim();
+        }
+        if (user == null || pass == null || user.isEmpty() || pass.isEmpty()) return null;
+        return new String[] {m.group(1), user, pass};
+    }
+
     private static void login(Source s) throws Exception {
-        JSONObject o = new JSONObject(text(api(s, null)));
+        String body = text(api(s, null));
+        URL to = landed.get();
+        if (to != null && to.getPath().endsWith("/player_api.php")) {
+            String path = to.getPath();
+            String origin = to.getProtocol() + "://" + to.getAuthority() + path.substring(0, path.length() - "/player_api.php".length());
+            if (!s.server.equalsIgnoreCase(origin)) {
+                AppLog.w("iptv: server moved to " + origin);
+                s.server = origin;
+            }
+        }
+        JSONObject o;
+        try {
+            o = new JSONObject(body.trim());
+        } catch (org.json.JSONException e) {
+            // A web page instead of the account: the address isn't the provider's Xtream server.
+            throw new IOException("Esse endereço não respondeu como uma lista IPTV (Xtream). Confira o servidor e a porta (ex.: http://exemplo.com:8080).");
+        }
         JSONObject u = o.optJSONObject("user_info");
         if (u == null) throw new IOException("Usuário ou senha não aceitos.");
         String status = u.optString("status");
@@ -1170,12 +1221,27 @@ final class Iptv {
 
     // MARK: - Network
 
+    /** Where this thread's last request really ended (after redirects): login moves a list to its new address. */
+    private static final ThreadLocal<URL> landed = new ThreadLocal<>();
+
     private static HttpURLConnection open(String url, int readTimeout) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(readTimeout);
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) FreeMyTV");
         int code = c.getResponseCode();
+        for (int hops = 0; (code == 301 || code == 302 || code == 307 || code == 308) && hops < 3; hops++) {
+            // Java doesn't follow http -> https on its own, and many providers move their servers like this.
+            String to = c.getHeaderField("Location");
+            c.disconnect();
+            if (to == null) break;
+            c = (HttpURLConnection) new URL(new URL(url), to).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(readTimeout);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) FreeMyTV");
+            code = c.getResponseCode();
+        }
+        landed.set(c.getURL());
         if (code != 200) {
             c.disconnect();
             throw new IOException(code == 401 || code == 403 ? "Usuário ou senha não aceitos." : "O servidor respondeu " + code + ".");

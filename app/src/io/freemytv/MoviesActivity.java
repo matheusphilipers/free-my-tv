@@ -43,6 +43,12 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** The add-a-list form is on screen: don't rebuild it under the person typing. */
     private boolean typing;
+    /** "Adicionar pelo celular": the little form the TV serves on the home network while Preferences is open. */
+    private PhoneAdd phone;
+
+    private static View.OnFocusChangeListener chain(View.OnFocusChangeListener a, View.OnFocusChangeListener b) {
+        return (v, f) -> { if (a != null) a.onFocusChange(v, f); b.onFocusChange(v, f); };
+    }
 
     private long createdAt;
     private final Runnable rebuildSoon = () -> rebuild();
@@ -138,6 +144,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
 
     @Override protected void onStop() {
         Voice.stopped(this);
+        if (phone != null) { phone.stop(); phone = null; }   // the phone form closes when the screen goes
         super.onStop();
     }
 
@@ -249,6 +256,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         if (live != null) { live.destroy(); live = null; }
         View v;
         typing = false;
+        if (phone != null) { phone.stop(); phone = null; }
         if (!Iptv.get(this).connected() && (tab == T_LIVE || tab == T_IPTV_MOVIES || tab == T_IPTV_SHOWS)) {
             LinearLayout empty = ui.column();
             empty.setGravity(Gravity.CENTER);
@@ -971,7 +979,8 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         e.setHintTextColor(0xFF8E8E93);
         e.setPadding(ui.px(22), 0, ui.px(22), 0);
         e.setInputType(password ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI
+                        | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);   // the keyboard mustn't "fix" a user name
         GradientDrawable normal = TvUi.round(0xFFFFFFFF, 16 * ui.k);
         normal.setStroke(ui.px(2), 0x14000000);
         GradientDrawable focused = TvUi.round(0xFFFFFFFF, 16 * ui.k);
@@ -1049,19 +1058,49 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         }
         // Add a list.
         p.addView(ui.text(iptv.connected() ? "ADICIONAR OUTRA LISTA" : "ADICIONAR UMA LISTA", 16, Ui.semibold, ui.dim), ui.margins(WRAP, WRAP, 0, 26, 0, 6));
-        p.addView(ui.text("Os dados que o seu provedor enviou. Ficam salvos só nesta TV.", 19, Ui.medium, ui.faint), ui.margins(WRAP, WRAP, 0, 0, 0, 14));
-        android.widget.EditText name = field("Nome da lista (ex.: Lista da casa)", "", false);
-        android.widget.EditText server = field("Servidor (ex.: http://exemplo.com:8080)", "", false);
+        p.addView(ui.text("Os dados que o seu provedor enviou. Ficam salvos só nesta TV. Dica: é mais fácil digitar pelo celular.", 19, Ui.medium, ui.faint), ui.margins(WRAP, WRAP, 0, 0, 0, 14));
+        // From the phone: the TV shows an address and a code; the form is typed there, with a real keyboard.
+        TextView phoneInfo = ui.text("", 22, Ui.medium, ui.ink);
+        phoneInfo.setVisibility(View.GONE);
+        TvUi.Chip phoneBtn = ui.button("📱  Adicionar pelo celular", true, null);
+        phoneBtn.setOnClickListener(v -> {
+            if (phone != null && phone.running()) return;
+            phone = new PhoneAdd(iptv, added -> { typing = false; rebuild(); });
+            String at = phone.start();
+            phoneInfo.setVisibility(View.VISIBLE);
+            if (at == null) {
+                phoneInfo.setText("A TV não está na rede de casa agora. Confira o Wi-Fi ou use os campos abaixo.");
+                phone = null;
+                return;
+            }
+            typing = true;   // a catalog update mustn't rebuild the panel (and the address) away
+            phoneBtn.setText("📱  Aberto no celular por 10 minutos");
+            phoneInfo.setText("No celular, no mesmo Wi-Fi da TV, abra:\n" + at + "\n\nCódigo: " + phone.code());
+        });
+        p.addView(phoneBtn, ui.margins(WRAP, WRAP, 0, 0, 0, 10));
+        p.addView(phoneInfo, ui.margins(WRAP, WRAP, 0, 0, 0, 18));
+        p.addView(ui.text("Ou pelo controle: cole o link M3U no primeiro campo (o usuário e a senha saem dele), ou preencha servidor, usuário e senha.", 18, Ui.medium, ui.faint), ui.margins(WRAP, WRAP, 0, 0, 0, 12));
+        android.widget.EditText server = field("Servidor ou link M3U (ex.: http://exemplo.com:8080)", "", false);
+        android.widget.EditText name = field("Nome (opcional)", "", false);
         android.widget.EditText user = field("Usuário", "", false);
         android.widget.EditText pass = field("Senha", "", true);
-        for (android.widget.EditText e : new android.widget.EditText[] {name, server, user, pass}) {
+        for (android.widget.EditText e : new android.widget.EditText[] {server, name, user, pass}) {
             View.OnFocusChangeListener was = e.getOnFocusChangeListener();
             e.setOnFocusChangeListener((v, f) -> { was.onFocusChange(v, f); if (f) typing = true; });
         }
+        // The whole link typed or pasted in the first field fills the user and password on leaving it.
+        server.setOnFocusChangeListener(chain(server.getOnFocusChangeListener(), (v, f) -> {
+            if (f) return;
+            String[] link = Iptv.parseLink(server.getText().toString());
+            if (link == null) return;
+            server.setText(link[0]);
+            if (user.getText().toString().trim().isEmpty()) user.setText(link[1]);
+            if (pass.getText().toString().trim().isEmpty()) pass.setText(link[2]);
+        }));
         LinearLayout one = ui.row();
-        one.addView(name, new LinearLayout.LayoutParams(0, ui.px(64), 1));
-        one.addView(server, ui.margins(0, ui.px(64), 12, 0, 0, 0));
-        ((LinearLayout.LayoutParams) server.getLayoutParams()).weight = 2;
+        one.addView(server, new LinearLayout.LayoutParams(0, ui.px(64), 2));
+        one.addView(name, ui.margins(0, ui.px(64), 12, 0, 0, 0));
+        ((LinearLayout.LayoutParams) name.getLayoutParams()).weight = 1;
         p.addView(one, ui.margins(MATCH, WRAP, 0, 0, 0, 12));
         LinearLayout two = ui.row();
         two.addView(user, new LinearLayout.LayoutParams(0, ui.px(64), 1));
@@ -1070,10 +1109,14 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         p.addView(two, ui.margins(MATCH, WRAP, 0, 0, 0, 14));
         TextView state = ui.text("", 20, Ui.medium, 0xFFB42318);
         TvUi.Chip go = ui.button("Conectar", true, null);
+        boolean[] busy = {false};
         go.setOnClickListener(v -> {
+            if (busy[0]) return;   // a second OK while it connects would add the list twice
+            busy[0] = true;
             go.setText("Conectando…");
             state.setText("");
             iptv.add(name.getText().toString(), server.getText().toString(), user.getText().toString(), pass.getText().toString(), err -> {
+                busy[0] = false;
                 if (err != null) {
                     go.setText("Conectar");
                     state.setText(err);

@@ -12,6 +12,7 @@ public final class Tests {
 
     public static void main(String[] args) {
         redact();
+        links();
         ask();
         channels();
         games();
@@ -31,6 +32,15 @@ public final class Tests {
     }
 
     // The lists' users and passwords never reach the log or an error message.
+    private static void links() {
+        String[] l = Iptv.parseLink("http://tv.exemplo.com:8080/get.php?username=joao&password=s3nh4&type=m3u_plus&output=ts");
+        check(l != null && l[0].equals("http://tv.exemplo.com:8080") && l[1].equals("joao") && l[2].equals("s3nh4"), "M3U link parts");
+        l = Iptv.parseLink("  tv.exemplo.com:80/player_api.php?password=a%40b&username=ana ");
+        check(l != null && l[0].equals("tv.exemplo.com:80") && l[1].equals("ana") && l[2].equals("a@b"), "player_api link, any order");
+        check(Iptv.parseLink("http://tv.exemplo.com:8080") == null, "a bare server isn't a link");
+        check(Iptv.parseLink("http://x.com/get.php?username=&password=p") == null, "empty user isn't a link");
+    }
+
     private static void redact() {
         String live = AppLog.redact("player: http://server.example:8080/live/joao/s3nh4/1234.ts failed");
         check(!live.contains("joao") && !live.contains("s3nh4") && live.contains("/live/***/***/1234.ts"), "live address hidden: " + live);
