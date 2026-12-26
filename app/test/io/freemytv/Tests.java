@@ -15,6 +15,7 @@ public final class Tests {
         links();
         qr();
         sources();
+        connecting();
         ask();
         channels();
         games();
@@ -75,6 +76,19 @@ public final class Tests {
         same(eps.get(2).subtitle(), "T2:E1 · Ep", "episode subtitle");
         int[] n = PlayerActivity.Resume.numbers("T12:E34 · Nome");
         check(n != null && n[0] == 12 && n[1] == 34 && PlayerActivity.Resume.numbers("2008 · Full HD") == null, "episode numbers read back");
+    }
+
+    private static void connecting() {
+        same(Iptv.otherScheme("https://x.com:8080"), "http://x.com:8080", "https to http");
+        same(Iptv.otherScheme("HTTP://x.com"), "https://x.com", "http to https");
+        same(Iptv.otherScheme("x.com"), null, "no scheme");
+        check(Iptv.noAnswer(new java.net.ConnectException("refused")), "closed port: try the other");
+        check(Iptv.noAnswer(new javax.net.ssl.SSLException("Unable to parse TLS packet header")), "plain http behind https://: try the other");
+        javax.net.ssl.SSLHandshakeException bad = new javax.net.ssl.SSLHandshakeException("x");
+        bad.initCause(new java.security.cert.CertificateException("expired"));
+        check(!Iptv.noAnswer(bad), "a bad certificate isn't skipped");
+        check(!Iptv.noAnswer(new Iptv.Refused(403)), "an answer from the server is final");
+        check(Iptv.refusal(503).contains("503") && Iptv.refusal(401).contains("senha"), "refusal messages");
     }
 
     private static void qr() {

@@ -27,6 +27,8 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 
 ### Corrigido
 
+- Ao conectar uma lista, o app tenta `http` quando o `https` não responde (e o contrário), se apresenta como player ao
+  provedor que recusa o primeiro pedido, e diz o motivo certo: porta fechada, conta vencida, acesso bloqueado (403)…
 - Adicionar uma lista não espera mais a fila dos outros downloads: avisa assim que o provedor aceita a conta, e o
   catálogo baixa depois, com o andamento no cartão da lista ("Baixando filmes: 12500…").
 - Em séries, só dava para usar a primeira lista: o botão *Versões* não servia para episódios.

@@ -432,7 +432,7 @@ final class Iptv {
                     for (Source x : sources)
                         if (x.server.equalsIgnoreCase(s.server) && x.user.equals(s.user)) throw new IOException("Essa lista já está adicionada (" + x.name + ").");
                 }
-                login(s);
+                connect(s);
                 synchronized (this) {
                     int id = 1;
                     for (Source x : sources) id = Math.max(id, x.id + 1);
@@ -444,6 +444,7 @@ final class Iptv {
                 changed();
             } catch (Exception e) {
                 err = message(e);
+                AppLog.w("iptv: list not added: " + e.getClass().getSimpleName() + ", " + e.getMessage());
             }
             String result = err;
             main.post(() -> {
@@ -576,8 +577,10 @@ final class Iptv {
     private static String message(Exception e) {
         String m = AppLog.redact(e.getMessage());
         if (e instanceof java.net.UnknownHostException) return "Servidor não encontrado. Confira o endereço.";
-        if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException) return "O servidor não respondeu. Tente de novo.";
-        if (e instanceof javax.net.ssl.SSLException) return "O servidor recusou a conexão segura. Tente o endereço com http:// em vez de https://.";
+        if (e instanceof java.net.SocketTimeoutException) return "O servidor não respondeu a tempo. Pode estar fora do ar: tente de novo daqui a pouco.";
+        if (e instanceof java.net.ConnectException) return "Nada atende nesse endereço e porta. Confira a porta (o número depois dos dois pontos) ou se o provedor mudou de endereço.";
+        if (e instanceof javax.net.ssl.SSLException) return "O servidor não completou a conexão segura (certificado inválido ou vencido). Se o provedor passou o endereço com http://, use ele.";
+        if (e instanceof java.net.SocketException) return "O servidor cortou a conexão. Tente de novo; se continuar, o provedor pode ter mudado de endereço.";
         return m == null || m.isEmpty() ? "Não deu para conectar." : m;
     }
 
@@ -603,6 +606,46 @@ final class Iptv {
         return new String[] {m.group(1), user, pass};
     }
 
+    /**
+     * The first login of a list. "https://" typed for a server that only speaks http (or the other way round) is a common
+     * slip, so when nothing answers there the other one is tried. Not when the server's certificate is the problem:
+     * then the person decides.
+     */
+    private static void connect(Source s) throws Exception {
+        try {
+            login(s);
+        } catch (IOException e) {
+            String other = otherScheme(s.server);
+            if (other == null || !noAnswer(e)) throw e;
+            String typed = s.server;
+            s.server = other;
+            try {
+                login(s);
+                AppLog.w("iptv: connected by " + (other.startsWith("https") ? "https" : "http") + " instead");
+            } catch (Exception again) {
+                s.server = typed;
+                throw again instanceof IOException && noAnswer((IOException) again) ? e : again;
+            }
+        }
+    }
+
+    /** Nobody speaking this protocol at that address (not an answer the server gave, nor a bad certificate). */
+    static boolean noAnswer(IOException e) {
+        if (e instanceof javax.net.ssl.SSLException) {
+            for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof java.security.cert.CertificateException) return false;
+            return !(e instanceof javax.net.ssl.SSLPeerUnverifiedException);
+        }
+        return e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException || e instanceof java.io.EOFException;
+    }
+
+    /** "https://x:8080" → "http://x:8080" and back; null without a scheme. */
+    static String otherScheme(String server) {
+        String l = server.toLowerCase(Locale.ROOT);
+        if (l.startsWith("https://")) return "http://" + server.substring(8);
+        if (l.startsWith("http://")) return "https://" + server.substring(7);
+        return null;
+    }
+
     private static void login(Source s) throws Exception {
         String body = text(api(s, null));
         URL to = landed.get();
@@ -622,9 +665,10 @@ final class Iptv {
             throw new IOException("Esse endereço não respondeu como uma lista IPTV (Xtream). Confira o servidor e a porta (ex.: http://exemplo.com:8080).");
         }
         JSONObject u = o.optJSONObject("user_info");
-        if (u == null) throw new IOException("Usuário ou senha não aceitos.");
+        if (u == null) throw new IOException("O provedor não aceitou o usuário ou a senha.");
         String status = u.optString("status");
-        if (!"active".equalsIgnoreCase(status)) throw new IOException(status.isEmpty() ? "Usuário ou senha não aceitos." : "Conta " + status + ".");
+        if (!"active".equalsIgnoreCase(status)) throw new IOException(status.isEmpty() ? "O provedor não aceitou o usuário ou a senha." : "expired".equalsIgnoreCase(status) ? "Essa assinatura venceu: fale com o provedor."
+                : "banned".equalsIgnoreCase(status) || "disabled".equalsIgnoreCase(status) ? "O provedor desativou essa conta." : "Conta " + status + ".");
         s.maxConnections = u.optInt("max_connections");
         s.activeConnections = u.optInt("active_cons");
         long exp = u.optLong("exp_date", 0);
@@ -1283,27 +1327,61 @@ final class Iptv {
     /** Where this thread's last request really ended (after redirects): login moves a list to its new address. */
     private static final ThreadLocal<URL> landed = new ThreadLocal<>();
 
+    /** How the app introduces itself; some providers only answer players they know, so a refusal is tried as the player does. */
+    private static final String[] AGENTS = {"Mozilla/5.0 (Linux; Android 12) FreeMyTV", PlayerActivity.AGENT};
+    private static final Map<String, Integer> agentOf = new java.util.concurrent.ConcurrentHashMap<>();   // by server: the one it answers
+
+    /** The server answered, but with an error: its number, for the message and for what to try next. */
+    static final class Refused extends IOException {
+        final int code;
+        Refused(int code) { super(refusal(code)); this.code = code; }
+    }
+
+    static String refusal(int code) {
+        if (code == 401) return "O provedor não aceitou o usuário ou a senha.";
+        if (code == 403) return "O provedor bloqueou o acesso (erro 403). Confira o usuário e a senha; se estiverem certos, só ele pode liberar.";
+        if (code == 404) return "Esse endereço existe, mas não tem lista IPTV nele (erro 404). Confira o servidor e a porta.";
+        if (code >= 500) return "O servidor do provedor está com problema agora (erro " + code + "). Tente de novo mais tarde.";
+        return "O provedor recusou o pedido (erro " + code + ").";
+    }
+
     private static HttpURLConnection open(String url, int readTimeout) throws IOException {
+        String server = new URL(url).getAuthority();
+        Integer known = agentOf.get(server);
+        int first = known == null ? 0 : known;
+        try {
+            return open(url, readTimeout, AGENTS[first]);
+        } catch (Refused e) {
+            if (e.code == 404) throw e;
+            HttpURLConnection c;
+            try { c = open(url, readTimeout, AGENTS[1 - first]); } catch (IOException again) { throw e; }
+            agentOf.put(server, 1 - first);
+            return c;
+        }
+    }
+
+    private static HttpURLConnection open(String url, int readTimeout, String agent) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(readTimeout);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) FreeMyTV");
+        c.setRequestProperty("User-Agent", agent);
         int code = c.getResponseCode();
         for (int hops = 0; (code == 301 || code == 302 || code == 307 || code == 308) && hops < 3; hops++) {
             // Java doesn't follow http -> https on its own, and many providers move their servers like this.
             String to = c.getHeaderField("Location");
+            URL at = c.getURL();
             c.disconnect();
             if (to == null) break;
-            c = (HttpURLConnection) new URL(new URL(url), to).openConnection();
+            c = (HttpURLConnection) new URL(at, to).openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(readTimeout);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) FreeMyTV");
+            c.setRequestProperty("User-Agent", agent);
             code = c.getResponseCode();
         }
         landed.set(c.getURL());
         if (code != 200) {
             c.disconnect();
-            throw new IOException(code == 401 || code == 403 ? "Usuário ou senha não aceitos." : "O servidor respondeu " + code + ".");
+            throw new Refused(code);
         }
         return c;
     }
