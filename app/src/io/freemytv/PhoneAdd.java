@@ -39,7 +39,7 @@ final class PhoneAdd {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final String code;
     private volatile ServerSocket socket;
-    private volatile int wrong;
+    private final java.util.concurrent.atomic.AtomicInteger wrong = new java.util.concurrent.atomic.AtomicInteger();
     private final Runnable expire = this::stop;
 
     PhoneAdd(Iptv iptv, Listener listener) {
@@ -86,19 +86,38 @@ final class PhoneAdd {
 
     boolean running() { return socket != null; }
 
+    /** One thread for each connection: a phone's browser opens a second, idle one in advance, and it mustn't hold the page. */
+    private final java.util.concurrent.ExecutorService phones = new java.util.concurrent.ThreadPoolExecutor(
+            0, 8, 20, TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(), r -> {
+                Thread t = new Thread(r, "phone-add-page");
+                t.setDaemon(true);
+                return t;
+            });
+
     private void serve() {
         ServerSocket s;
         while ((s = socket) != null) {
-            try (Socket c = s.accept()) {
-                c.setSoTimeout(15000);
-                InetAddress from = c.getInetAddress();
-                if (!(from.isSiteLocalAddress() || from.isLoopbackAddress() || from.isLinkLocalAddress())) continue;
-                handle(c);
+            Socket c = null;
+            try {
+                c = s.accept();
+                Socket phone = c;
+                phones.execute(() -> answer(phone));
             } catch (IOException e) {
                 if (socket == null) return;
-            } catch (RuntimeException e) {
-                AppLog.w("iptv: phone form error " + e);
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                try { c.close(); } catch (IOException ignored) {}
             }
+        }
+    }
+
+    private void answer(Socket phone) {
+        try (Socket c = phone) {
+            c.setSoTimeout(15000);
+            InetAddress from = c.getInetAddress();
+            if (from.isSiteLocalAddress() || from.isLoopbackAddress() || from.isLinkLocalAddress()) handle(c);
+        } catch (IOException ignored) {
+        } catch (RuntimeException e) {
+            AppLog.w("iptv: phone form error " + e);
         }
     }
 
@@ -129,7 +148,7 @@ final class PhoneAdd {
             submit(c, form(new String(body, 0, got, StandardCharsets.UTF_8)));
         } else if (first.startsWith("GET / ") || first.startsWith("GET /?") || first.startsWith("GET /index")) {
             Map<String, String> f = new HashMap<>();
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^GET /\\?c=(\\d{4}) ").matcher(first);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^GET /\\?c=(\\d{4})[ &]").matcher(first);
             if (m.find()) f.put("code", m.group(1));   // from the QR code; checked only when the form is sent
             reply(c, 200, page(null, f));
         } else {
@@ -138,8 +157,8 @@ final class PhoneAdd {
     }
 
     private void submit(Socket c, Map<String, String> f) throws IOException {
-        if (!code.equals(f.get("code"))) {
-            if (++wrong >= 5) {
+        if (!code.equals(f.get("code")) || wrong.get() >= 5) {
+            if (wrong.incrementAndGet() >= 5) {
                 reply(c, 403, page("Código errado muitas vezes. Abra de novo na TV: Ajustes → Adicionar pelo celular.", null));
                 main.post(this::stop);
             } else {

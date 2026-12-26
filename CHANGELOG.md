@@ -23,6 +23,7 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 
 ### Corrigido
 
+- O conteúdo do Assistir não passa mais por baixo das abas ao rolar a página.
 - **Entradas HDMI** some em aparelho que não tem entrada HDMI (um box), onde a lista vinha vazia.
 - Mensagens de erro claras ao adicionar uma lista, sem lista repetida, e segue o provedor que mudou de endereço.
 

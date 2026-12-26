@@ -101,6 +101,9 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         content = new FrameLayout(this);
         content.setClipChildren(false);
         content.setClipToPadding(false);
+        // Focused chips may grow a little past the edges, but what scrolls up must not pass under the pill.
+        content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                v.setClipBounds(new android.graphics.Rect(-ui.px(80), -ui.px(12), r - l + ui.px(80), b - t)));
         page.addView(content, ui.margins(MATCH, 0, 0, 20, 0, 0));
         ((LinearLayout.LayoutParams) content.getLayoutParams()).weight = 1;
         setContentView(root);
