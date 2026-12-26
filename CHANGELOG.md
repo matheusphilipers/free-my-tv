@@ -4,6 +4,27 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 `<versão> (<código do commit>)`, por exemplo `1.2 (ab12cd3)`; os pacotes da LG e da Samsung têm a versão própria
 (`1.2.0` desde o Esportes na web), que só muda quando o `web/` muda.
 
+## 1.4 (2026-12-26)
+
+### Adicionado
+
+- **Adicionar lista pelo celular:** a TV mostra um endereço e um código; no celular, no mesmo Wi-Fi, abre o formulário.
+- **Link M3U completo num campo só:** servidor, usuário e senha saem dele.
+
+### Alterado
+
+- **Todas as telas com a mesma cara.** Com os filmes ligados, a tela inicial é escura o dia todo, e agora Assistir,
+  Esportes e a gaveta acompanham (antes ficavam cinza-claro de dia). O fundo escuro é a mesma cor em todas. Quem prefere
+  claro escolhe em *Ajustes do Início → Tema → Claro*.
+- **Sem clarão ao trocar de tela:** as janelas já nascem escuras e entram com uma transição curta, igual em todas.
+- **Avisos com o visual do app**, no lugar dos do Android.
+- **As abas do topo abrem só com o OK**, não ao passar por cima.
+
+### Corrigido
+
+- **Entradas HDMI** some em aparelho que não tem entrada HDMI (um box), onde a lista vinha vazia.
+- Mensagens de erro claras ao adicionar uma lista, sem lista repetida, e segue o provedor que mudou de endereço.
+
 ## 1.3 (2026-11-04)
 
 ### Adicionado

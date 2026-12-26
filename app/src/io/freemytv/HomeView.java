@@ -4050,7 +4050,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private void drawCinemaSky(Canvas c) {
         fill.setColorFilter(null);
         fill.setShader(null);
-        fill.setColor(0xFF0B0E14);
+        fill.setColor(TvUi.NIGHT);
         c.drawRect(screen, fill);
         float e = cineFadeAt == 0 ? 1 : fadeEase(cineFadeAt, SystemClock.uptimeMillis());
         if (cineFrom != null && e < 1) drawCover(c, cineFrom, 1);
@@ -4065,7 +4065,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         // Drawer open: the picture fades to the drawer's light (by day) or dark (at night) background.
         float d = Ui.clamp(drawer.value);
         if (d > 0.002f) {
-            fill.setColor(Ui.alpha(blend(0xFFEDEDF0, 0xFF0B0B0D, night), 0.94f * d));
+            fill.setColor(Ui.alpha(blend(0xFFEDEDF0, TvUi.NIGHT, night), 0.94f * d));
             c.drawRect(screen, fill);
         }
     }

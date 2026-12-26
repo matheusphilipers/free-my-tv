@@ -35,7 +35,7 @@ public class PersonActivity extends Activity {
         ui = new TvUi(this, true);
         movies = Movies.get(this);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0E1117);
+        root.setBackgroundColor(TvUi.NIGHT);
         TextView wait = ui.text("Carregando…", 28, Ui.medium, 0xB3FFFFFF);
         root.addView(wait, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
         setContentView(root);

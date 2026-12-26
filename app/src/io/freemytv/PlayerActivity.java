@@ -817,7 +817,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
         JSONObject ch = channels.optJSONObject(channel);
         JSONArray a = alts();
         if (a == null || a.length() < 2) {
-            android.widget.Toast.makeText(this, "Este canal tem uma fonte só.", android.widget.Toast.LENGTH_SHORT).show();
+            TvUi.notice(this, "Este canal tem uma fonte só.", false);
             return;
         }
         ChannelMenu.sources(this, ch.optString("title"), a, alt, k -> {

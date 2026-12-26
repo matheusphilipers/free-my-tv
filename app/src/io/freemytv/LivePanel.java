@@ -275,7 +275,7 @@ final class LivePanel {
     void test() {
         List<Lineup.Channel> all = channels();
         int n = Math.min(all.size(), 12);
-        android.widget.Toast.makeText(a, "Testando " + n + " canais…", android.widget.Toast.LENGTH_SHORT).show();
+        TvUi.notice(a, "Testando " + n + " canais…", false);
         int tested = 0;
         List<View> cells = new ArrayList<>();
         for (int c = 0; c < list.getChildCount(); c++) {

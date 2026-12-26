@@ -28,6 +28,8 @@ final class TvUi {
     final float k;
     final boolean dark;
     final int bg, ink, dim, faint, panel, panelLine, chip, chipOn, chipOnText;
+    /** The dark background of every screen (the home screen's, under the film picture). */
+    static final int NIGHT = 0xFF0B0E14;
     static final int ACCENT = 0xFFFFB340, GOOD = 0xFF21D07A;
 
     TvUi(Context c) {
@@ -39,7 +41,7 @@ final class TvUi {
         this.c = c;
         k = c.getResources().getDisplayMetrics().widthPixels / 1920f;
         this.dark = dark;
-        bg = dark ? 0xFF0E1015 : 0xFFE9EBEF;
+        bg = dark ? NIGHT : 0xFFE9EBEF;
         ink = dark ? 0xFFF5F5F7 : 0xFF1C1C1E;
         dim = dark ? 0xB3FFFFFF : 0xFF6B6B70;
         faint = dark ? 0x80FFFFFF : 0xFF8E8E93;
@@ -107,6 +109,30 @@ final class TvUi {
         LinearLayout.LayoutParams p = lp(w, h);
         p.setMargins(px(l), px(t), px(r), px(b));
         return p;
+    }
+
+    // MARK: - Notices
+
+    /** A short notice at the bottom, drawn like the pill (Android's own gray toast looks like another app's). */
+    static void notice(Context c, String text, boolean longer) {
+        float k = c.getResources().getDisplayMetrics().widthPixels / 1920f;
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * k);
+        t.setTypeface(Ui.semibold);
+        t.setTextColor(0xFFF5F5F7);
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxWidth(Math.round(1100 * k));
+        t.setPadding(Math.round(34 * k), Math.round(22 * k), Math.round(34 * k), Math.round(22 * k));
+        GradientDrawable g = round(0xF2262A33, 34 * k);
+        g.setStroke(Math.max(1, Math.round(1.5f * k)), 0x33FFFFFF);
+        t.setBackground(g);
+        android.widget.Toast toast = new android.widget.Toast(c.getApplicationContext());
+        toast.setView(t);
+        toast.setDuration(longer ? android.widget.Toast.LENGTH_LONG : android.widget.Toast.LENGTH_SHORT);
+        toast.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, Math.round(64 * k));
+        toast.show();
     }
 
     // MARK: - Chips and buttons

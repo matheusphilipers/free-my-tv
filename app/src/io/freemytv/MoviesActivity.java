@@ -212,7 +212,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         int[] at = new int[2];
         from.getLocationOnScreen(at);
         if (!HomeApps.open(this, it, from, at[0], at[1], from.getWidth(), from.getHeight()))
-            android.widget.Toast.makeText(this, Ui.trf("Couldn't open {app}.", "app", it.label), android.widget.Toast.LENGTH_SHORT).show();
+            TvUi.notice(this, Ui.trf("Couldn't open {app}.", "app", it.label), false);
     }
 
     /** The home screen's pill opened another tab while this screen was kept: switch to it. */
@@ -321,7 +321,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         Img.into(back, Img.tmdb(t.backdrop, "w1280"), ui.px(1760));
         box.addView(back, new FrameLayout.LayoutParams(MATCH, MATCH));
         View shade = new View(this);
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF20A0C12, 0xB30A0C12, 0x1A0A0C12}));
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF20B0E14, 0xB30B0E14, 0x1A0B0E14}));
         box.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
         LinearLayout info = ui.column();
         info.setPadding(ui.px(52), ui.px(44), ui.px(52), ui.px(40));
@@ -834,7 +834,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             c.setOnClickListener(v -> {
                 Lite.setChoice(this, m[0]);
                 for (int i = 0; i < chips.size(); i++) chips.get(i).set(modes[i][0].equals(m[0]));
-                android.widget.Toast.makeText(this, "Feche e abra o app de novo para valer.", android.widget.Toast.LENGTH_LONG).show();
+                TvUi.notice(this, "Feche e abra o app de novo para valer.", true);
             });
             chips.add(c);
             r.addView(c, ui.margins(WRAP, WRAP, 0, 0, 12, 0));
@@ -1142,12 +1142,12 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             return;
         }
         if (v.tmdb > 0) { TvUi.open(this, v.kind, v.tmdb); return; }
-        android.widget.Toast.makeText(this, "Procurando…", android.widget.Toast.LENGTH_SHORT).show();
+        TvUi.notice(this, "Procurando…", false);
         String name = v.title.isEmpty() ? Iptv.display(v) : v.title;
         movies.run(() -> movies.search(v.kind, name, v.year), id -> {
             if (id != null && id > 0) TvUi.open(this, v.kind, id);
             else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, "iptv:" + v.source.id + ":" + v.id, v.icon, "movie", 0, null);
-            else android.widget.Toast.makeText(this, "Não achei essa série no TMDB.", android.widget.Toast.LENGTH_LONG).show();
+            else TvUi.notice(this, "Não achei essa série no TMDB.", true);
         });
     }
 

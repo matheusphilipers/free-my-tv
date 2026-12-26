@@ -47,7 +47,7 @@ final class ChannelMenu {
         s.item(fav ? "★   Tirar dos favoritos" : "☆   Favoritar", fav ? "Sai de ★ Favoritos" : "Fica em ★ Favoritos, no topo do Ao vivo", () -> {
             lineup.toggleFavourite(ch);
             s.close();
-            android.widget.Toast.makeText(a, lineup.favourite(ch) ? "Adicionado aos favoritos" : "Tirado dos favoritos", android.widget.Toast.LENGTH_SHORT).show();
+            TvUi.notice(a, lineup.favourite(ch) ? "Adicionado aos favoritos" : "Tirado dos favoritos", false);
             if (changed != null) changed.run();
         });
         s.item("▦   Adicionar ao mosaico", "Assista até 4 canais ao mesmo tempo", () -> {

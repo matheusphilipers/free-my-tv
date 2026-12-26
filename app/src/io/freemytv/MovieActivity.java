@@ -42,7 +42,7 @@ public class MovieActivity extends Activity {
         ui = new TvUi(this, true);
         movies = Movies.get(this);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0A0C12);
+        root.setBackgroundColor(TvUi.NIGHT);
         status = ui.text("Carregando…", 28, Ui.medium, 0xB3FFFFFF);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
         root.addView(status, sp);
@@ -66,10 +66,10 @@ public class MovieActivity extends Activity {
         Img.into(back, Img.tmdb(t.backdrop, "w1280"), ui.px(1920));
         root.addView(back, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
         View left = new View(this);
-        left.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF50A0C12, 0xCC0A0C12, 0x330A0C12}));
+        left.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF50B0E14, 0xCC0B0E14, 0x330B0E14}));
         root.addView(left, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
         View bottom = new View(this);
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000A0C12, 0x800A0C12, 0xFF0A0C12}));
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000B0E14, 0x800B0E14, 0xFF0B0E14}));
         root.addView(bottom, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
 
         ScrollView scroll = new ScrollView(this);
@@ -197,10 +197,10 @@ public class MovieActivity extends Activity {
             if (p.pkg != null) {
                 c.setOnClickListener(v -> {
                     if (!HomeApps.open(this, HomeApps.app(p.pkg, p.name), v, 0, 0, v.getWidth(), v.getHeight()))
-                        android.widget.Toast.makeText(this, p.name + " não está instalado na TV.", android.widget.Toast.LENGTH_SHORT).show();
+                        TvUi.notice(this, p.name + " não está instalado na TV.", false);
                 });
             } else {
-                c.setOnClickListener(v -> android.widget.Toast.makeText(this, p.name + " não tem app configurado aqui.", android.widget.Toast.LENGTH_SHORT).show());
+                c.setOnClickListener(v -> TvUi.notice(this, p.name + " não tem app configurado aqui.", false));
             }
             if (first == null) first = c;
             buttons.addView(c, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
