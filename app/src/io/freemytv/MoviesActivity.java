@@ -46,6 +46,16 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
     /** "Adicionar pelo celular": the little form the TV serves on the home network while Preferences is open. */
     private PhoneAdd phone;
 
+    /** The first list changes the pill (Rankings gives its place to Descobrir), as it does on the home screen. */
+    private void listAdded() {
+        int[] now = NavTabs.ids(this);
+        boolean same = now.length == tabIds.size();
+        for (int i = 0; same && i < now.length; i++) same = tabIds.get(i) == now[i];
+        if (same) { rebuild(); return; }
+        getIntent().putExtra("tab", T_PREFS).putExtra("voice", false);
+        recreate();
+    }
+
     private static View.OnFocusChangeListener chain(View.OnFocusChangeListener a, View.OnFocusChangeListener b) {
         return (v, f) -> { if (a != null) a.onFocusChange(v, f); b.onFocusChange(v, f); };
     }
@@ -1092,7 +1102,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                 @Override public void added(String name) {
                     typing = false;
                     TvUi.notice(MoviesActivity.this, "✅  Lista adicionada! Baixando os canais e filmes…", true);
-                    rebuild();
+                    listAdded();
                 }
             });
             phoneInfo.setTextColor(ui.ink);
@@ -1169,7 +1179,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                     state.setText(err);
                 } else {
                     typing = false;
-                    rebuild();
+                    listAdded();
                 }
             });
         });
