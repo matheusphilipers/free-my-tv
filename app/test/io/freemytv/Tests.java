@@ -13,6 +13,7 @@ public final class Tests {
     public static void main(String[] args) {
         redact();
         links();
+        qr();
         ask();
         channels();
         games();
@@ -39,6 +40,15 @@ public final class Tests {
         check(l != null && l[0].equals("tv.exemplo.com:80") && l[1].equals("ana") && l[2].equals("a@b"), "player_api link, any order");
         check(Iptv.parseLink("http://tv.exemplo.com:8080") == null, "a bare server isn't a link");
         check(Iptv.parseLink("http://x.com/get.php?username=&password=p") == null, "empty user isn't a link");
+    }
+
+    private static void qr() {
+        boolean[][] m = Qr.encode("http://192.168.1.6:8686/?c=4821");
+        StringBuilder rows = new StringBuilder();
+        for (boolean[] r : m) for (boolean b : r) rows.append(b ? '1' : '0');
+        // The same address through the qrcode library (version 3, M, mask 2), checked with two decoders.
+        check(rows.toString().hashCode() == -1100239183, "QR code matches the reference");
+        check(Qr.encode("http://192.168.100.100:65535/?c=1234/12345678") == null, "too long for the QR code");
     }
 
     private static void redact() {

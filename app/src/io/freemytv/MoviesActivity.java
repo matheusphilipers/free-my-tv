@@ -1061,13 +1061,20 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         p.addView(ui.text("Os dados que o seu provedor enviou. Ficam salvos só nesta TV. Dica: é mais fácil digitar pelo celular.", 19, Ui.medium, ui.faint), ui.margins(WRAP, WRAP, 0, 0, 0, 14));
         // From the phone: the TV shows an address and a code; the form is typed there, with a real keyboard.
         TextView phoneInfo = ui.text("", 22, Ui.medium, ui.ink);
-        phoneInfo.setVisibility(View.GONE);
-        TvUi.Chip phoneBtn = ui.button("📱  Adicionar pelo celular", true, null);
+        // The QR code, on white with its quiet border, beside the address and the code (for a phone that can't read it).
+        android.widget.ImageView qr = new android.widget.ImageView(this);
+        qr.setBackground(TvUi.round(0xFFFFFFFF, 20 * ui.k));
+        LinearLayout phoneRow = ui.row();
+        phoneRow.addView(qr, ui.margins(ui.px(296), ui.px(296), 0, 0, 32, 0));
+        phoneRow.addView(phoneInfo, new LinearLayout.LayoutParams(0, WRAP, 1));
+        phoneRow.setVisibility(View.GONE);
+        TvUi.Chip phoneBtn = ui.button("📱  Adicionar pelo celular (QR code)", true, null);
         phoneBtn.setOnClickListener(v -> {
             if (phone != null && phone.running()) return;
             phone = new PhoneAdd(iptv, added -> { typing = false; rebuild(); });
             String at = phone.start();
-            phoneInfo.setVisibility(View.VISIBLE);
+            phoneRow.setVisibility(View.VISIBLE);
+            qr.setVisibility(View.GONE);
             if (at == null) {
                 phoneInfo.setText("A TV não está na rede de casa agora. Confira o Wi-Fi ou use os campos abaixo.");
                 phone = null;
@@ -1075,10 +1082,26 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             }
             typing = true;   // a catalog update mustn't rebuild the panel (and the address) away
             phoneBtn.setText("📱  Aberto por 10 minutos");
-            phoneInfo.setText("No celular, no mesmo Wi-Fi da TV, abra:\n" + at + "\n\nCódigo: " + phone.code());
+            boolean[][] code = Qr.encode(phone.link(at));
+            if (code != null) {
+                int n = Qr.SIZE + 8;   // 4 light modules around it, which cameras need
+                android.graphics.Bitmap small = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+                for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+                    boolean on = y >= 4 && x >= 4 && y < n - 4 && x < n - 4 && code[y - 4][x - 4];
+                    small.setPixel(x, y, on ? 0xFF000000 : 0);
+                }
+                android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), small);
+                d.setFilterBitmap(false);   // sharp squares
+                qr.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                qr.setImageDrawable(d);
+                qr.setVisibility(View.VISIBLE);
+            }
+            phoneInfo.setText((code != null ? "Aponte a câmera do celular para o QR code.\nEle precisa estar no mesmo Wi-Fi da TV.\n\nSe não abrir, digite no navegador do celular:\n"
+                    : "No celular, no mesmo Wi-Fi da TV, abra:\n") + at + "\n\nCódigo: " + phone.code());
+            phoneRow.post(() -> phoneRow.requestRectangleOnScreen(new android.graphics.Rect(0, 0, phoneRow.getWidth(), phoneRow.getHeight())));
         });
         p.addView(phoneBtn, ui.margins(WRAP, WRAP, 0, 0, 0, 10));
-        p.addView(phoneInfo, ui.margins(WRAP, WRAP, 0, 0, 0, 18));
+        p.addView(phoneRow, ui.margins(MATCH, WRAP, 0, 0, 0, 18));
         p.addView(ui.text("Ou pelo controle: cole o link M3U no primeiro campo (o usuário e a senha saem dele), ou preencha servidor, usuário e senha.", 18, Ui.medium, ui.faint), ui.margins(WRAP, WRAP, 0, 0, 0, 12));
         android.widget.EditText server = field("Servidor ou link M3U (ex.: http://exemplo.com:8080)", "", false);
         android.widget.EditText name = field("Nome (opcional)", "", false);

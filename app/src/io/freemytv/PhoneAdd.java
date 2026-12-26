@@ -50,6 +50,9 @@ final class PhoneAdd {
 
     String code() { return code; }
 
+    /** What the QR code opens: the form with the code already in it. */
+    String link(String address) { return address + "/?c=" + code; }
+
     /** The address to open on the phone, or null if the TV has no address on the local network. */
     String start() {
         String ip = localAddress();
@@ -119,13 +122,16 @@ final class PhoneAdd {
             }
         }
         if (first.startsWith("POST /add")) {
-            if (length <= 0 || length > MAX_REQUEST) { reply(c, 413, page("Pedido grande demais.", false)); return; }
+            if (length <= 0 || length > MAX_REQUEST) { reply(c, 413, page("Pedido grande demais.", null)); return; }
             byte[] body = new byte[length];
             int got = 0, n;
             while (got < length && (n = in.read(body, got, length - got)) > 0) got += n;
             submit(c, form(new String(body, 0, got, StandardCharsets.UTF_8)));
         } else if (first.startsWith("GET / ") || first.startsWith("GET /?") || first.startsWith("GET /index")) {
-            reply(c, 200, page(null, true));
+            Map<String, String> f = new HashMap<>();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^GET /\\?c=(\\d{4}) ").matcher(first);
+            if (m.find()) f.put("code", m.group(1));   // from the QR code; checked only when the form is sent
+            reply(c, 200, page(null, f));
         } else {
             reply(c, 404, "");
         }
@@ -134,10 +140,11 @@ final class PhoneAdd {
     private void submit(Socket c, Map<String, String> f) throws IOException {
         if (!code.equals(f.get("code"))) {
             if (++wrong >= 5) {
-                reply(c, 403, page("Código errado muitas vezes. Abra de novo na TV: Ajustes → Adicionar pelo celular.", false));
+                reply(c, 403, page("Código errado muitas vezes. Abra de novo na TV: Ajustes → Adicionar pelo celular.", null));
                 main.post(this::stop);
             } else {
-                reply(c, 403, page("Código errado. Confira os 4 números que aparecem na TV.", true));
+                f.remove("code");
+                reply(c, 403, page("Código errado. Confira os 4 números que aparecem na TV.", f));
             }
             return;
         }
@@ -153,11 +160,11 @@ final class PhoneAdd {
         boolean answered;
         try { answered = done.await(60, TimeUnit.SECONDS); } catch (InterruptedException e) { answered = false; }
         if (!answered) {
-            reply(c, 200, page("A TV ainda está conectando. Olhe na TV se a lista apareceu.", false));
+            reply(c, 200, page("A TV ainda está conectando. Olhe na TV se a lista apareceu.", null));
         } else if (err[0] != null) {
-            reply(c, 200, page(err[0], true));
+            reply(c, 200, page(err[0], f));
         } else {
-            reply(c, 200, page("Pronto! A lista foi adicionada na TV. O catálogo baixa em alguns minutos.", false));
+            reply(c, 200, page("Pronto! A lista foi adicionada na TV. O catálogo baixa em alguns minutos.", null));
             main.post(() -> {
                 stop();
                 listener.added(name);
@@ -193,8 +200,14 @@ final class PhoneAdd {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    /** The phone's page: the form (with a message above it), or only the message. */
-    private static String page(String message, boolean showForm) {
+    /** value="…" with what was already typed: a mistake in one field mustn't empty the others. */
+    private static String filled(Map<String, String> f, String key) {
+        String v = f.get(key);
+        return v == null || v.isEmpty() ? "" : " value=\"" + esc(v) + "\"";
+    }
+
+    /** The phone's page: the form (with a message above it and what `f` holds in its fields), or, without `f`, only the message. */
+    private static String page(String message, Map<String, String> f) {
         StringBuilder h = new StringBuilder();
         h.append("<!DOCTYPE html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">")
                 .append("<title>Free My TV · Adicionar lista</title><style>")
@@ -206,15 +219,15 @@ final class PhoneAdd {
                 .append("</style></head><body><h1>Adicionar lista IPTV</h1>")
                 .append("<p>Os dados que o seu provedor enviou. Vão direto para a TV e ficam salvos só nela.</p>");
         if (message != null) h.append("<p class=msg>").append(esc(message)).append("</p>");
-        if (showForm) {
+        if (f != null) {
             h.append("<form method=post action=/add autocomplete=off>")
-                    .append("<label>Código que aparece na TV</label><input name=code inputmode=numeric maxlength=4 required>")
-                    .append("<label>Link M3U completo</label><input name=link type=url placeholder=\"http://servidor:8080/get.php?username=…\" autocapitalize=off spellcheck=false>")
+                    .append("<label>Código que aparece na TV</label><input name=code inputmode=numeric maxlength=4 required").append(filled(f, "code")).append(">")
+                    .append("<label>Link M3U completo</label><input name=link type=url placeholder=\"http://servidor:8080/get.php?username=…\" autocapitalize=off spellcheck=false").append(filled(f, "link")).append(">")
                     .append("<p class=or>ou preencha separado</p>")
-                    .append("<label>Servidor</label><input name=server placeholder=\"http://servidor:8080\" autocapitalize=off spellcheck=false>")
-                    .append("<label>Usuário</label><input name=user autocapitalize=off autocorrect=off spellcheck=false>")
+                    .append("<label>Servidor</label><input name=server placeholder=\"http://servidor:8080\" autocapitalize=off spellcheck=false").append(filled(f, "server")).append(">")
+                    .append("<label>Usuário</label><input name=user autocapitalize=off autocorrect=off spellcheck=false").append(filled(f, "user")).append(">")
                     .append("<label>Senha</label><input name=pass type=password autocapitalize=off>")
-                    .append("<label>Nome da lista (opcional)</label><input name=name placeholder=\"Lista da casa\">")
+                    .append("<label>Nome da lista (opcional)</label><input name=name placeholder=\"Lista da casa\"").append(filled(f, "name")).append(">")
                     .append("<button>Enviar para a TV</button></form>");
         }
         return h.append("</body></html>").toString();
