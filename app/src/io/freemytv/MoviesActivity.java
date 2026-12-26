@@ -102,8 +102,8 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         content.setClipChildren(false);
         content.setClipToPadding(false);
         // Focused chips may grow a little past the edges, but what scrolls up must not pass under the pill.
-        content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                v.setClipBounds(new android.graphics.Rect(-ui.px(80), -ui.px(12), r - l + ui.px(80), b - t)));
+        content.addOnLayoutChangeListener((v, left, top0, right, bottom, ol, ot, or, ob) ->
+                v.setClipBounds(new android.graphics.Rect(-ui.px(80), -ui.px(12), right - left + ui.px(80), bottom - top0)));
         page.addView(content, ui.margins(MATCH, 0, 0, 20, 0, 0));
         ((LinearLayout.LayoutParams) content.getLayoutParams()).weight = 1;
         setContentView(root);
@@ -1074,7 +1074,28 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         TvUi.Chip phoneBtn = ui.button("📱  Adicionar pelo celular (QR code)", true, null);
         phoneBtn.setOnClickListener(v -> {
             if (phone != null && phone.running()) return;
-            phone = new PhoneAdd(iptv, added -> { typing = false; rebuild(); });
+            phone = new PhoneAdd(iptv, new PhoneAdd.Listener() {
+                private void say(String button, String text, int color) {
+                    phoneBtn.setText(button);
+                    phoneInfo.setText(text);
+                    phoneInfo.setTextColor(color);
+                }
+                @Override public void opened() {
+                    say("📱  Celular conectado", "O celular abriu a página.\n\nPreencha os dados da lista por lá e toque em “Enviar para a TV”.", ui.ink);
+                }
+                @Override public void connecting() {
+                    say("📱  Conectando…", "Recebi os dados do celular.\n\nConectando à sua lista…", ui.ink);
+                }
+                @Override public void failed(String why) {
+                    say("📱  Não conectou", why + "\n\nCorrija no celular e envie de novo.", 0xFFFF6B5E);
+                }
+                @Override public void added(String name) {
+                    typing = false;
+                    TvUi.notice(MoviesActivity.this, "✅  Lista adicionada! Baixando os canais e filmes…", true);
+                    rebuild();
+                }
+            });
+            phoneInfo.setTextColor(ui.ink);
             String at = phone.start();
             phoneRow.setVisibility(View.VISIBLE);
             qr.setVisibility(View.GONE);

@@ -28,7 +28,13 @@ import java.util.concurrent.TimeUnit;
  * it, and it stops after 10 minutes, after a list is added, or when the panel goes.
  */
 final class PhoneAdd {
-    interface Listener { void added(String name); }
+    /** What happens on the phone, told on the TV (on the main thread). */
+    interface Listener {
+        void opened();
+        void connecting();
+        void failed(String why);
+        void added(String name);
+    }
 
     private static final int PORT = 8686;
     private static final long OPEN_FOR = 10 * 60_000;
@@ -151,6 +157,7 @@ final class PhoneAdd {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("^GET /\\?c=(\\d{4})[ &]").matcher(first);
             if (m.find()) f.put("code", m.group(1));   // from the QR code; checked only when the form is sent
             reply(c, 200, page(null, f));
+            main.post(() -> { if (running()) listener.opened(); });
         } else {
             reply(c, 404, "");
         }
@@ -172,6 +179,7 @@ final class PhoneAdd {
         String name = f.getOrDefault("name", "");
         CountDownLatch done = new CountDownLatch(1);
         String[] err = {null};
+        main.post(listener::connecting);
         main.post(() -> iptv.add(name, server, f.getOrDefault("user", ""), f.getOrDefault("pass", ""), e -> {
             err[0] = e;
             done.countDown();
@@ -181,9 +189,10 @@ final class PhoneAdd {
         if (!answered) {
             reply(c, 200, page("A TV ainda está conectando. Olhe na TV se a lista apareceu.", null));
         } else if (err[0] != null) {
+            main.post(() -> listener.failed(err[0]));
             reply(c, 200, page(err[0], f));
         } else {
-            reply(c, 200, page("Pronto! A lista foi adicionada na TV. O catálogo baixa em alguns minutos.", null));
+            reply(c, 200, page("✅ Pronto! A lista foi adicionada na TV. Os canais e filmes aparecem lá em alguns minutos. Pode fechar esta página.", null));
             main.post(() -> {
                 stop();
                 listener.added(name);
@@ -239,7 +248,8 @@ final class PhoneAdd {
                 .append("<p>Os dados que o seu provedor enviou. Vão direto para a TV e ficam salvos só nela.</p>");
         if (message != null) h.append("<p class=msg>").append(esc(message)).append("</p>");
         if (f != null) {
-            h.append("<form method=post action=/add autocomplete=off>")
+            // The TV takes some seconds to reach the provider: the button says so, and a second tap doesn't send it again.
+            h.append("<form method=post action=/add autocomplete=off onsubmit=\"var b=document.getElementById('go');b.disabled=true;b.style.opacity=.6;b.textContent='Conectando… aguarde'\">")
                     .append("<label>Código que aparece na TV</label><input name=code inputmode=numeric maxlength=4 required").append(filled(f, "code")).append(">")
                     .append("<label>Link M3U completo</label><input name=link type=url placeholder=\"http://servidor:8080/get.php?username=…\" autocapitalize=off spellcheck=false").append(filled(f, "link")).append(">")
                     .append("<p class=or>ou preencha separado</p>")
@@ -247,7 +257,7 @@ final class PhoneAdd {
                     .append("<label>Usuário</label><input name=user autocapitalize=off autocorrect=off spellcheck=false").append(filled(f, "user")).append(">")
                     .append("<label>Senha</label><input name=pass type=password autocapitalize=off>")
                     .append("<label>Nome da lista (opcional)</label><input name=name placeholder=\"Lista da casa\"").append(filled(f, "name")).append(">")
-                    .append("<button>Enviar para a TV</button></form>");
+                    .append("<button id=go>Enviar para a TV</button></form>");
         }
         return h.append("</body></html>").toString();
     }

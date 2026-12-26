@@ -9,7 +9,8 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 ### Adicionado
 
 - **Adicionar lista pelo celular:** a TV mostra um QR code (e o endereço com um código, para quem não consegue ler o QR);
-  no celular, no mesmo Wi-Fi, abre o formulário, e um erro num campo não apaga o que já foi digitado nos outros.
+  no celular, no mesmo Wi-Fi, abre o formulário, e um erro num campo não apaga o que já foi digitado nos outros. A TV e o celular
+  mostram cada passo: celular conectado, conectando, lista adicionada ou o que deu errado.
 - **Link M3U completo num campo só:** servidor, usuário e senha saem dele.
 
 ### Alterado
