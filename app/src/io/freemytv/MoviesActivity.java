@@ -1013,13 +1013,27 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             box.setPadding(ui.px(20), ui.px(16), ui.px(20), ui.px(16));
             box.setBackground(TvUi.round(ui.dark ? 0x14FFFFFF : 0x0A000000, 18 * ui.k));
             box.addView(ui.text(src.name, 24, Ui.semibold, ui.ink));
-            String state = src.loading ? "Baixando o catálogo…"
+            String state = src.busy() != null ? src.busy()
                     : !src.error.isEmpty() ? src.error
                     : src.movies + " filmes · " + src.shows + " séries · " + src.channels + " canais"
                     + (src.at == 0 ? "" : " · atualizada " + when.format(new java.util.Date(src.at)))
                     + (src.expires.isEmpty() ? "" : " · vence em " + src.expires)
                     + (src.maxConnections > 0 ? " · " + src.maxConnections + (src.maxConnections == 1 ? " tela" : " telas") : "");
-            box.addView(ui.text(state, 18, Ui.medium, src.error.isEmpty() ? ui.dim : 0xFFB42318), ui.margins(WRAP, WRAP, 0, 6, 0, 12));
+            TextView line = ui.text(state, 18, Ui.medium, src.error.isEmpty() ? ui.dim : 0xFFFF6B5E);
+            box.addView(line, ui.margins(WRAP, WRAP, 0, 6, 0, 12));
+            // How far the download is, while it runs.
+            if (src.busy() != null) line.post(new Runnable() {
+                @Override public void run() {
+                    if (!line.isAttachedToWindow()) return;
+                    String now = src.busy();
+                    if (now == null) {   // done while the form was open: only this line changes
+                        line.setText(src.error.isEmpty() ? src.movies + " filmes · " + src.shows + " séries · " + src.channels + " canais" : src.error);
+                        return;
+                    }
+                    line.setText(now);
+                    line.postDelayed(this, 700);
+                }
+            });
             LinearLayout r = ui.row();
             TvUi.Chip update = ui.chip("Atualizar agora", false, null);
             update.setOnClickListener(v -> { iptv.refresh(true); update.setText("Atualizando…"); });
@@ -1101,7 +1115,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                 }
                 @Override public void added(String name) {
                     typing = false;
-                    TvUi.notice(MoviesActivity.this, "✅  Lista adicionada! Baixando os canais e filmes…", true);
+                    TvUi.notice(MoviesActivity.this, "✅  Lista conectada! Baixando os canais e filmes…", true);
                     listAdded();
                 }
             });

@@ -11,6 +11,9 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 - **Adicionar lista pelo celular:** a TV mostra um QR code (e o endereço com um código, para quem não consegue ler o QR);
   no celular, no mesmo Wi-Fi, abre o formulário, e um erro num campo não apaga o que já foi digitado nos outros. A TV e o celular
   mostram cada passo: celular conectado, conectando, lista adicionada ou o que deu errado.
+- **Escolher a fonte em filmes e séries.** Na página do título, o botão *Fonte* troca a lista (e a qualidade); no player,
+  segurando o OK ou no botão *Fonte*, o filme ou episódio continua do mesmo ponto na outra lista. A escolha fica valendo
+  para aquele título. Se a lista não abrir, o player tenta a próxima sozinho.
 - **Link M3U completo num campo só:** servidor, usuário e senha saem dele.
 
 ### Alterado
@@ -24,6 +27,9 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 
 ### Corrigido
 
+- Adicionar uma lista não espera mais a fila dos outros downloads: avisa assim que o provedor aceita a conta, e o
+  catálogo baixa depois, com o andamento no cartão da lista ("Baixando filmes: 12500…").
+- Em séries, só dava para usar a primeira lista: o botão *Versões* não servia para episódios.
 - O conteúdo do Assistir não passa mais por baixo das abas ao rolar a página.
 - **Entradas HDMI** some em aparelho que não tem entrada HDMI (um box), onde a lista vinha vazia.
 - Mensagens de erro claras ao adicionar uma lista, sem lista repetida, e segue o provedor que mudou de endereço.

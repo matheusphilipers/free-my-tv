@@ -57,6 +57,14 @@ final class Iptv {
         long at, liveAt;   // when the whole catalog / the live channels (and today's games) were last downloaded
         int movies, shows, channels;
         volatile boolean loading;
+        /** What's being downloaded now: "filmes: 12500" ("" when nothing). */
+        volatile String progress = "";
+
+        /** The list's line in Ajustes while its catalog is on the way, or null. */
+        String busy() {
+            if (loading) return progress.isEmpty() ? "Baixando o catálogo…" : "Baixando " + progress + "…";
+            return at == 0 && error.isEmpty() ? "Conectada. O catálogo começa a baixar em instantes…" : null;
+        }
 
         JSONObject json() throws Exception {
             return new JSONObject().put("id", id).put("name", name).put("server", server).put("user", user).put("pass", pass)
@@ -91,6 +99,15 @@ final class Iptv {
         String quality = "", codec = "", audio = "";
         int score;          // higher plays first
 
+        /** Which list and which item of it: stays the same while the list is there. */
+        String tag() { return source.id + ":" + id; }
+
+        /** "Casa · Full HD · Dublado", for choosing the source. */
+        String sourceLabel() {
+            String l = label();
+            return source.name + (l.equals("Versão padrão") ? "" : " · " + l) + (plays(codec) ? "" : " · esta TV não toca");
+        }
+
         /** "4K · H.265 · Dublado" */
         String label() {
             StringBuilder b = new StringBuilder();
@@ -104,6 +121,9 @@ final class Iptv {
         int id, season, number;
         String title = "", ext = "mp4", image = "", plot = "";
         int seconds;
+
+        /** "T2:E5 · Name" (the player reads the numbers from it). */
+        String subtitle() { return "T" + season + ":E" + number + " · " + title; }
     }
 
     /** What's on a channel: title, start and end (epoch ms). */
@@ -401,7 +421,9 @@ final class Iptv {
         s.user = user.trim();
         s.pass = pass.trim();   // a space the TV keyboard left at the end isn't part of the password
         s.name = name.trim();
-        io.execute(() -> {
+        // On its own thread, not in the downloads' queue: another list's catalog may be on its way for minutes. And it
+        // answers as soon as the provider accepts the account: the catalog comes after, with its progress on the card.
+        Thread t = new Thread(() -> {
             String err = null;
             try {
                 if (s.server.isEmpty()) throw new IOException("Coloque o servidor ou o link M3U da lista.");
@@ -420,13 +442,16 @@ final class Iptv {
                 }
                 save();
                 changed();
-                refreshIndex(s);
             } catch (Exception e) {
                 err = message(e);
             }
             String result = err;
-            main.post(() -> done.done(result));
-        });
+            main.post(() -> {
+                done.done(result);
+                if (result == null) refresh(false);   // a list with no catalog yet: downloads it
+            });
+        }, "iptv-add");
+        t.start();
     }
 
     /**
@@ -529,7 +554,7 @@ final class Iptv {
                     while ((line = in.readLine()) != null) if (!line.startsWith("live\t")) { out.write(line); out.write('\n'); }
                 }
                 // …and the channels as they are now.
-                channels = list(api(s, "get_live_streams"), "live", liveCats, out);
+                channels = list(s, api(s, "get_live_streams"), "live", liveCats, out);
             }
             if (channels == 0) throw new IOException("A lista não mandou canais agora.");
             if (!tmp.renameTo(index)) throw new IOException("index");
@@ -537,11 +562,13 @@ final class Iptv {
             s.channels = channels;
             s.liveAt = System.currentTimeMillis();
             save();
+            s.progress = "";
             loadIndex(s);
             Lineup.get(context);
         } finally {
             tmp.delete();
             s.loading = false;
+            s.progress = "";
             changed();
         }
     }
@@ -646,10 +673,10 @@ final class Iptv {
             File tmp = new File(context.getFilesDir(), "iptv-" + s.id + ".tmp");
             int movies, shows, channels = 0;
             try (BufferedWriter out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8))) {
-                movies = list(api(s, "get_vod_streams"), "movie", vodCats, out);
-                shows = list(api(s, "get_series"), "tv", seriesCats, out);
+                movies = list(s, api(s, "get_vod_streams"), "movie", vodCats, out);
+                shows = list(s, api(s, "get_series"), "tv", seriesCats, out);
                 try {
-                    channels = list(api(s, "get_live_streams"), "live", liveCats, out);
+                    channels = list(s, api(s, "get_live_streams"), "live", liveCats, out);
                 } catch (Exception e) {
                     AppLog.w("iptv live: " + e.getMessage());
                 }
@@ -664,10 +691,12 @@ final class Iptv {
             s.channels = channels;
             s.at = s.liveAt = System.currentTimeMillis();
             save();
+            s.progress = "";
             loadIndex(s);
             Lineup.get(context);
         } finally {
             s.loading = false;
+            s.progress = "";
             changed();
         }
     }
@@ -689,7 +718,9 @@ final class Iptv {
     }
 
     /** Streams a (big) list to the index file, one line per item: kind, id, ext, tmdb, category, name, image, EPG id. */
-    private static int list(String url, String kind, Map<String, String> cats, BufferedWriter out) throws IOException {
+    private static int list(Source s, String url, String kind, Map<String, String> cats, BufferedWriter out) throws IOException {
+        String what = kind.equals("movie") ? "filmes" : kind.equals("tv") ? "séries" : "canais";
+        s.progress = what;
         HttpURLConnection c = open(url, 60000);
         int n = 0;
         try (JsonReader r = new JsonReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
@@ -720,7 +751,7 @@ final class Iptv {
                 out.write(kind + "\t" + id + "\t" + clean(ext) + "\t" + digits(tmdb) + "\t" + clean(category) + "\t" + clean(name) + "\t" + clean(icon) + "\t" + clean(epg));
                 if (!kind.equals("live")) out.write(parsed(clean(name), clean(category)));
                 out.write("\n");
-                n++;
+                if (++n % 250 == 0) s.progress = what + ": " + n;
             }
             r.endArray();
         } finally {
@@ -1073,7 +1104,35 @@ final class Iptv {
             }
         }
         sort(out);
-        return out;
+        return pickedFirst(out, prefs.getString("pick " + t.kind + "#" + t.id, null));
+    }
+
+    /** The list and version someone chose for a title (Fonte): it stays the first one for it. */
+    void pick(String kind, int tmdb, Version v) {
+        if (tmdb > 0) prefs.edit().putString("pick " + kind + "#" + tmdb, v.tag()).apply();
+    }
+
+    static List<Version> pickedFirst(List<Version> l, String tag) {
+        for (int i = 1; tag != null && i < l.size(); i++) if (l.get(i).tag().equals(tag)) { l.add(0, l.remove(i)); break; }
+        return l;
+    }
+
+    /** The same episode in another list's version of the show (each list numbers its files its own way), or -1. */
+    static int indexOf(List<Episode> list, int season, int number) {
+        for (int i = 0; list != null && i < list.size(); i++) if (list.get(i).season == season && list.get(i).number == number) return i;
+        return -1;
+    }
+
+    /** What plays after the episode at `at`, for the player. */
+    static JSONArray after(List<Episode> list, int at, String show, String keyPrefix) {
+        JSONArray next = new JSONArray();
+        for (int j = at + 1; j < list.size(); j++) {
+            Episode n = list.get(j);
+            try {
+                next.put(new JSONObject().put("url", episodeUrl(n)).put("title", show).put("subtitle", n.subtitle()).put("key", keyPrefix + n.id));
+            } catch (Exception ignored) {}
+        }
+        return next;
     }
 
     boolean has(Movies.Title t) { return !versions(t).isEmpty(); }

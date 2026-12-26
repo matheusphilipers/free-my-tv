@@ -90,8 +90,13 @@ public class PlayerActivity extends Activity implements Player.Listener {
     static final String AGENT = "VLC/3.0.20 LibVLC/3.0.20";
 
     static void play(Context c, String url, String title, String subtitle, String key, String image, String kind, int tmdb, JSONArray next) {
+        play(c, url, title, subtitle, key, image, kind, tmdb, next, null);
+    }
+
+    /** `version`: the list's version it comes from (Iptv.Version.tag), when known. */
+    static void play(Context c, String url, String title, String subtitle, String key, String image, String kind, int tmdb, JSONArray next, String version) {
         c.startActivity(HomeApps.fresh(c, new Intent(c, PlayerActivity.class)).putExtra("url", url).putExtra("title", title).putExtra("subtitle", subtitle)
-                .putExtra("key", key).putExtra("image", image).putExtra("kind", kind).putExtra("tmdb", tmdb)
+                .putExtra("key", key).putExtra("image", image).putExtra("kind", kind).putExtra("tmdb", tmdb).putExtra("version", version)
                 .putExtra("next", next == null ? "[]" : next.toString()));
     }
 
@@ -194,7 +199,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
         LinearLayout keys = ui.row();
         String[][] legend = liveTv0
                 ? new String[][] {{"◀ ▶", "Trocar de canal"}, {"OK", "O que está passando"}, {"Segure OK", "Trocar a fonte"}, {"▼", "Botões"}}
-                : new String[][] {{"OK", "Pausar"}, {"◀ ▶", "10 segundos"}, {"▼", "Botões"}};
+                : new String[][] {{"OK", "Pausar"}, {"◀ ▶", "10 segundos"}, {"Segure OK", "Trocar a fonte"}, {"▼", "Botões"}};
         for (String[] k : legend) {
             TextView cap = ui.text(k[0], 16, Ui.semibold, 0xFF1C1C1E);
             cap.setPadding(ui.px(10), ui.px(4), ui.px(10), ui.px(4));
@@ -445,8 +450,10 @@ public class PlayerActivity extends Activity implements Player.Listener {
         if (skip != null) hideSkip();
         loadSegments(i);
         showLoadingLogo(i);
+        if (channels == null && !switching) loadSources(i);
         retries = 0;
         attempts = 0;
+        startAt = -1;
         open(url);
         buildTools();
         showOverlay();
@@ -483,7 +490,8 @@ public class PlayerActivity extends Activity implements Player.Listener {
                     Intent in = getIntent();
                     if (Movies.get(this).watching(in.getStringExtra("kind"), in.getIntExtra("tmdb", 0))) AppLog.w("player: left My list (watching)");
                 }
-                long at = channels != null ? 0 : Resume.position(this, key);
+                long at = channels != null ? 0 : startAt >= 0 ? startAt : Resume.position(this, key);
+                startAt = -1;
                 long dur = player.getDuration();
                 if (at > 0 && dur != C.TIME_UNSET && at < dur - 60_000) player.seekTo(at);
             }
@@ -551,9 +559,10 @@ public class PlayerActivity extends Activity implements Player.Listener {
                 return;
             }
         }
+        if (channels == null && nextVod()) return;
         spinner.setVisibility(View.GONE);
         status.setText(channels != null ? "Este canal não abriu agora. ▲ ▼ para outro canal."
-                : "Não deu para tocar este vídeo agora. Volte e tente outra versão em Versões.");
+                : "Não deu para tocar este vídeo agora em nenhuma das suas listas. Tente de novo daqui a pouco.");
         // Most refusals are the account's screen limit: say so when that's it.
         Iptv.Source src = Iptv.get(this).sourceOf(url);
         if (src != null) {
@@ -739,12 +748,8 @@ public class PlayerActivity extends Activity implements Player.Listener {
         }
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
-                // Live: a press shows what's on (on release), holding it chooses the source.
-                if (live) {
-                    if (e.getRepeatCount() == 0) { longPress = false; e.startTracking(); }
-                    return true;
-                }
-                togglePause();
+                // A press (on release) shows what's on in live, and pauses a film; holding it chooses the source.
+                if (e.getRepeatCount() == 0) { longPress = false; e.startTracking(); }
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 togglePause();
@@ -784,7 +789,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
     }
 
     @Override public boolean onKeyLongPress(int code, KeyEvent e) {
-        if (channels != null && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !busy()) {
+        if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !busy()) {
             longPress = true;
             chooseSource();
             return true;
@@ -793,8 +798,8 @@ public class PlayerActivity extends Activity implements Player.Listener {
     }
 
     @Override public boolean onKeyUp(int code, KeyEvent e) {
-        if (channels != null && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && e.isTracking() && !e.isCanceled()) {
-            if (!longPress && !busy()) showInfo();
+        if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && e.isTracking() && !e.isCanceled()) {
+            if (!longPress && !busy()) { if (channels != null) showInfo(); else togglePause(); }
             longPress = false;
             return true;
         }
@@ -814,6 +819,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
 
     /** The channel's sources (holding OK, or the Fonte button). */
     private void chooseSource() {
+        if (channels == null) { chooseVodSource(); return; }
         JSONObject ch = channels.optJSONObject(channel);
         JSONArray a = alts();
         if (a == null || a.length() < 2) {
@@ -824,6 +830,130 @@ public class PlayerActivity extends Activity implements Player.Listener {
             Lineup.remember(this, ch.optString("key"), a.optJSONObject(k).optString("pick"));
             switchAlt(k, "");
         });
+    }
+
+    // MARK: - A film's or an episode's sources (your lists that have it)
+
+    /** The versions of what's playing in your lists, the chosen one first; null while they're being looked up. */
+    private List<Iptv.Version> vod;
+    private String vodNow;   // the tag of the one playing
+    private final java.util.Set<String> vodTried = new java.util.HashSet<>();
+    private boolean vodFailed, switching;
+    private int vodAsk;
+    private long startAt = -1;
+
+    private void loadSources(Intent i) {
+        final int ask = ++vodAsk;
+        vod = null;
+        vodFailed = false;
+        vodTried.clear();
+        String kind = i.getStringExtra("kind");
+        int tmdb = i.getIntExtra("tmdb", 0);
+        vodNow = i.getStringExtra("version");
+        if (vodNow == null) vodNow = Resume.version(this, key);
+        if (tmdb <= 0 || kind == null) { vod = new ArrayList<>(); return; }
+        final String from = url;
+        Movies.get(this).run(() -> Iptv.get(this).versions(Movies.get(this).detail(kind, tmdb).t), list -> {
+            if (ask != vodAsk || isFinishing() || player == null) return;
+            vod = list == null ? new ArrayList<>() : list;
+            Iptv.Source src = Iptv.get(this).sourceOf(from);
+            if (vodNow == null && src != null) for (Iptv.Version v : vod) if (v.source.id == src.id) { vodNow = v.tag(); break; }
+            if (!inTools) buildTools();
+            if (vodFailed) nextVod();
+        });
+    }
+
+    private int vodIndex() {
+        for (int k = 0; vod != null && k < vod.size(); k++) if (vod.get(k).tag().equals(vodNow)) return k;
+        return -1;
+    }
+
+    private void chooseVodSource() {
+        boolean show = "tv".equals(getIntent().getStringExtra("kind"));
+        if (vod == null) { TvUi.notice(this, "Ainda procurando nas suas listas. Tente de novo em um instante.", false); return; }
+        int now = vodIndex();
+        if (vod.isEmpty() || vod.size() == 1 && now == 0) {
+            TvUi.notice(this, show ? "Só uma das suas listas tem esta série." : "Só uma das suas listas tem este filme.", false);
+            return;
+        }
+        List<Iptv.Version> all = vod;
+        ChannelMenu.sources(this, getIntent().getStringExtra("title"), "Continua de onde está. A que você escolher fica valendo para " + (show ? "esta série." : "este filme."),
+                ChannelMenu.labels(all), now, k -> {
+                    Iptv.get(this).pick(show ? "tv" : "movie", getIntent().getIntExtra("tmdb", 0), all.get(k));
+                    vodTried.clear();
+                    switchVod(all.get(k), false);
+                });
+    }
+
+    /** This source failed: the next one that hasn't been tried. False when there's none left. */
+    private boolean nextVod() {
+        if (vod == null) {   // still looking them up: goes on when they arrive
+            vodFailed = true;
+            status.setText("Essa fonte não abriu. Procurando em outra lista…");
+            spinner.setVisibility(View.VISIBLE);
+            return true;
+        }
+        vodFailed = false;
+        if (vodNow != null) vodTried.add(vodNow);
+        for (Iptv.Version v : vod) {
+            if (vodTried.contains(v.tag()) || !Iptv.plays(v.codec)) continue;
+            AppLog.w("player: next source " + v.sourceLabel());
+            switchVod(v, true);
+            return true;
+        }
+        spinner.setVisibility(View.GONE);
+        return false;
+    }
+
+    /** Plays the same film or episode from another of your lists, from the same point. */
+    private void switchVod(Iptv.Version v, boolean failed) {
+        final int ask = ++vodAsk;
+        Intent now = getIntent();
+        long at = resumed ? player.getCurrentPosition() : startAt >= 0 ? startAt : Resume.position(this, key);
+        if (resumed) save();
+        status.setText((failed ? "Essa fonte não abriu. Tentando " : "Abrindo em ") + v.sourceLabel() + "…");
+        spinner.setVisibility(View.VISIBLE);
+        showOverlay();
+        player.stop();   // a list with one screen needs the previous connection closed
+        if (!"tv".equals(now.getStringExtra("kind"))) {
+            String sub = now.getStringExtra("subtitle") == null ? "" : now.getStringExtra("subtitle");
+            String year = sub.matches("^\\d{4} · .*") ? sub.substring(0, 7) : "";
+            handler.postDelayed(() -> {
+                if (ask == vodAsk && !isFinishing()) openVod(v, new Intent(now).putExtra("url", Iptv.movieUrl(v)).putExtra("subtitle", year + v.label()), at);
+            }, 1000);
+            return;
+        }
+        int[] ep = Resume.numbers(now.getStringExtra("subtitle"));
+        Movies.get(this).run(() -> Iptv.get(this).episodes(v), list -> {
+            if (ask != vodAsk || isFinishing() || player == null) return;
+            int k = ep == null ? -1 : Iptv.indexOf(list, ep[0], ep[1]);
+            if (k < 0) {
+                String why = "“" + v.source.name + "” " + (list == null || list.isEmpty() ? "não respondeu agora." : "não tem este episódio.");
+                vodTried.add(v.tag());
+                if (failed) { if (!nextVod()) status.setText(why + " Nenhuma outra lista abriu."); return; }
+                // Chosen by hand: back to the one that was playing.
+                TvUi.notice(this, why + " Voltando para a fonte anterior.", true);
+                openVod(null, now, at);
+                return;
+            }
+            Iptv.Episode e = list.get(k);
+            String prefix = "tv:" + now.getIntExtra("tmdb", 0) + ":";
+            openVod(v, new Intent(now).putExtra("url", Iptv.episodeUrl(e)).putExtra("subtitle", e.subtitle()).putExtra("key", prefix + e.id)
+                    .putExtra("next", Iptv.after(list, k, now.getStringExtra("title"), prefix).toString()), at);
+        });
+    }
+
+    private void openVod(Iptv.Version v, Intent i, long at) {
+        if (v != null) {
+            vodNow = v.tag();
+            i.putExtra("version", vodNow);
+            Resume.move(this, key, i.getStringExtra("key"));
+        }
+        setIntent(i);
+        switching = true;
+        start(i);
+        switching = false;
+        startAt = at;
     }
 
     private void togglePause() {
@@ -861,6 +991,10 @@ public class PlayerActivity extends Activity implements Player.Listener {
             });
             tool("Programação", () -> { closeTools(); openGuide(); });
         } else {
+            if (vod != null && vod.size() > 1) {
+                int k = vodIndex();
+                tool(k < 0 ? "Fonte  ·  " + vod.size() + " opções" : "Fonte: " + vod.get(k).source.name + "  ·  " + vod.size() + " opções", () -> { closeTools(); chooseSource(); });
+            }
             tool("Áudio e legendas", () -> { closeTools(); openPanel(); });
             tool("↺  Recomeçar do início", () -> { closeTools(); player.seekTo(0); player.play(); });
             String next = getIntent().getStringExtra("next");
@@ -1275,7 +1409,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
         if (dur == C.TIME_UNSET || dur <= 0) return;
         Intent i = getIntent();
         Resume.save(this, key, (int) player.getCurrentPosition(), (int) dur, i.getStringExtra("title"), i.getStringExtra("subtitle"),
-                i.getStringExtra("image"), url, i.getStringExtra("kind"), i.getIntExtra("tmdb", 0), i.getStringExtra("next"));
+                i.getStringExtra("image"), url, i.getStringExtra("kind"), i.getIntExtra("tmdb", 0), i.getStringExtra("next"), i.getStringExtra("version"));
     }
 
     @Override protected void onPause() {
@@ -1309,14 +1443,44 @@ public class PlayerActivity extends Activity implements Player.Listener {
             try { return new JSONObject(prefs(c).getString(key, "{}")).optInt("pos"); } catch (Exception e) { return 0; }
         }
 
-        static void save(Context c, String key, int pos, int dur, String title, String sub, String image, String url, String kind, int tmdb, String next) {
+        static void save(Context c, String key, int pos, int dur, String title, String sub, String image, String url, String kind, int tmdb, String next, String version) {
             try {
                 JSONObject o = new JSONObject().put("pos", pos).put("dur", dur).put("title", title).put("sub", sub).put("image", image)
-                        .put("url", url).put("kind", kind).put("tmdb", tmdb).put("next", next).put("at", System.currentTimeMillis());
+                        .put("url", url).put("kind", kind).put("tmdb", tmdb).put("next", next).put("version", version).put("at", System.currentTimeMillis());
                 // Nearly at the end: done, not "continue".
                 if (pos > dur - Math.min(5 * 60_000, dur / 10)) { finished(c, key); return; }
                 prefs(c).edit().putString(key, o.toString()).apply();
             } catch (Exception ignored) {}
+        }
+
+        /** The list's version it was playing from (null when not known). */
+        static String version(Context c, String key) {
+            if (key == null) return null;
+            try { String v = new JSONObject(prefs(c).getString(key, "{}")).optString("version"); return v.isEmpty() ? null : v; } catch (Exception e) { return null; }
+        }
+
+        /** {season, number} from "T2:E5 · Name", or null. */
+        static int[] numbers(String subtitle) {
+            java.util.regex.Matcher m = EPISODE.matcher(String.valueOf(subtitle));
+            return m.find() ? new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))} : null;
+        }
+
+        static int[] episode(JSONObject saved) { return numbers(saved.optString("sub")); }
+
+        /** The key an episode was saved with from another list, or null. */
+        static String find(Context c, String prefix, int season, int number) {
+            for (JSONObject o : list(c, 100)) {
+                int[] n = o.optString("key").startsWith(prefix) ? episode(o) : null;
+                if (n != null && n[0] == season && n[1] == number) return o.optString("key");
+            }
+            return null;
+        }
+
+        /** The same episode, now from another list: one entry in Continue watching, not two. */
+        static void move(Context c, String from, String to) {
+            if (from == null || to == null || from.equals(to)) return;
+            String saved = prefs(c).getString(from, null);
+            if (saved != null) prefs(c).edit().putString(to, saved).remove(from).apply();
         }
 
         static void finished(Context c, String key) {

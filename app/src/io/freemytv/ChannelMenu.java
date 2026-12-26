@@ -59,7 +59,18 @@ final class ChannelMenu {
 
     /** The channel's sources: OK plays from that one (and it comes first next time). `current`: the one playing, or -1. */
     static void sources(Activity a, String title, JSONArray alts, int current, Pick pick) {
-        Sheet s = new Sheet(a, "ESCOLHER A FONTE", title, "A que você escolher vira a primeira deste canal.");
+        sources(a, title, "A que você escolher vira a primeira deste canal.", alts, current, pick);
+    }
+
+    /** The lists that have a film or a show, as sources() takes them. */
+    static JSONArray labels(java.util.List<Iptv.Version> versions) {
+        JSONArray out = new JSONArray();
+        for (Iptv.Version v : versions) try { out.put(new org.json.JSONObject().put("label", v.sourceLabel())); } catch (Exception ignored) {}
+        return out;
+    }
+
+    static void sources(Activity a, String title, String about, JSONArray alts, int current, Pick pick) {
+        Sheet s = new Sheet(a, "ESCOLHER A FONTE", title, about);
         View first = null;
         for (int k = 0; k < alts.length(); k++) {
             final int index = k;

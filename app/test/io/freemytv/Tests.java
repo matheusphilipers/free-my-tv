@@ -14,6 +14,7 @@ public final class Tests {
         redact();
         links();
         qr();
+        sources();
         ask();
         channels();
         games();
@@ -40,6 +41,40 @@ public final class Tests {
         check(l != null && l[0].equals("tv.exemplo.com:80") && l[1].equals("ana") && l[2].equals("a@b"), "player_api link, any order");
         check(Iptv.parseLink("http://tv.exemplo.com:8080") == null, "a bare server isn't a link");
         check(Iptv.parseLink("http://x.com/get.php?username=&password=p") == null, "empty user isn't a link");
+    }
+
+    // The same show in two lists: another file number for the same episode.
+    private static void sources() {
+        java.util.List<Iptv.Version> l = new java.util.ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            Iptv.Version v = new Iptv.Version();
+            v.source = new Iptv.Source();
+            v.source.id = i;
+            v.source.name = "Lista " + i;
+            v.id = 100 * i;
+            l.add(v);
+        }
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "3:300").get(0).tag(), "3:300", "the chosen source comes first");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "3:300").get(1).tag(), "1:100", "the others keep their order");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "9:900").get(0).tag(), "1:100", "a removed list isn't chosen");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), null).get(0).tag(), "1:100", "nothing chosen");
+        l.get(0).quality = "Full HD";
+        same(l.get(0).sourceLabel(), "Lista 1 · Full HD", "source label");
+        same(l.get(1).sourceLabel(), "Lista 2", "source label without tags");
+        java.util.List<Iptv.Episode> eps = new java.util.ArrayList<>();
+        for (int n = 1; n <= 4; n++) {
+            Iptv.Episode e = new Iptv.Episode();
+            e.source = l.get(0).source;
+            e.id = 7000 + n;
+            e.season = n > 2 ? 2 : 1;
+            e.number = n > 2 ? n - 2 : n;
+            e.title = "Ep";
+            eps.add(e);
+        }
+        check(Iptv.indexOf(eps, 2, 1) == 2 && Iptv.indexOf(eps, 3, 1) == -1 && Iptv.indexOf(null, 1, 1) == -1, "episode found by season and number");
+        same(eps.get(2).subtitle(), "T2:E1 · Ep", "episode subtitle");
+        int[] n = PlayerActivity.Resume.numbers("T12:E34 · Nome");
+        check(n != null && n[0] == 12 && n[1] == 34 && PlayerActivity.Resume.numbers("2008 · Full HD") == null, "episode numbers read back");
     }
 
     private static void qr() {
