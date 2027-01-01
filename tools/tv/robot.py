@@ -139,6 +139,7 @@ try:
     print(sh("install", "-r", "-g", "FreeMyTV.apk", timeout=180).strip())
     sh("shell", "settings put global window_animation_scale 1")
     sh("logcat", "-c")
+    print(sh("shell", "cmd package set-home-activity io.freemytv/.HomeActivity").strip())   # as on a TV in Free My TV mode
     sh("shell", "am start -W -n io.freemytv/.HomeActivity")
     time.sleep(8)
     shot("inicio")
