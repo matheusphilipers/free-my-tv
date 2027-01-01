@@ -1,0 +1,72 @@
+# A virtual Android TV goes through every screen with the remote's keys (tools/tv/robot.py), with a made-up IPTV
+# provider, and fails if the selection gets lost, a button can't be reached or the app crashes. The pictures of each
+# step are kept with the run.
+name: TV virtual
+
+on:
+  pull_request:
+    paths: ["app/**", "tools/tv/**", "build.sh", ".github/workflows/tv.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tv:
+    name: ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: leve, lite: "on", size: 1280x720, density: 213, ram: 1024 }
+          - { version: completa, lite: "off", size: 1920x1080, density: 320, ram: 2048 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android SDK and the virtual TV (Android 10)
+        run: |
+          SDK="$RUNNER_TEMP/sdk"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+            "build-tools;34.0.0" "platforms;android-34" "platform-tools" "emulator" "system-images;android-29;android-tv;x86" > /dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/emulator" >> "$GITHUB_PATH"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          mkdir -p "$SDK/cmdline-tools" && cp -r /usr/local/lib/android/sdk/cmdline-tools/latest "$SDK/cmdline-tools/latest"
+          echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n tv -k "system-images;android-29;android-tv;x86" --force
+          cfg="$HOME/.android/avd/tv.avd/config.ini"
+          [ -f "$cfg" ] || cfg="$(find "$HOME" -path '*tv.avd/config.ini' | head -1)"
+          { echo "hw.lcd.width=$(echo ${{ matrix.size }} | cut -dx -f1)"; echo "hw.lcd.height=$(echo ${{ matrix.size }} | cut -dx -f2)"
+            echo "hw.lcd.density=${{ matrix.density }}"; echo "hw.ramSize=${{ matrix.ram }}"; echo "hw.keyboard=yes"; echo "hw.dPad=yes"; } >> "$cfg"
+      - name: Build
+        run: |
+          cp config.example.properties config.properties
+          sed -i -e 's/^lite=.*/lite=${{ matrix.lite }}/' -e 's/^language=.*/language=pt/' -e 's/^show_sports=.*/show_sports=true/' config.properties
+          ./build.sh | tail -3
+      - name: Walk through every screen
+        run: |
+          emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.ram }} > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          python3 tools/tv/robot.py ${{ matrix.version }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas-${{ matrix.version }}
+          path: |
+            telas
+            emulator.log
+          retention-days: 7

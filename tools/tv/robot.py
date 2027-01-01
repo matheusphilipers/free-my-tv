@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Goes through Free My TV on a virtual TV with the remote's keys only, and checks that the selection is always
+somewhere it should be (.github/workflows/tv.yml). Never for a real TV: it presses keys."""
+import os, re, subprocess, sys, time, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
+
+LITE = sys.argv[1] == "leve"
+OUT = "telas"
+os.makedirs(OUT, exist_ok=True)
+failures, steps = [], [0]
+
+
+def sh(*a, timeout=60):
+    return subprocess.run(["adb", *a], capture_output=True, text=True, timeout=timeout).stdout
+
+
+if "ro.kernel.qemu" and sh("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+    sys.exit("Only for the emulator.")
+
+
+def key(*names, wait=0.35):
+    for n in names:
+        sh("shell", "input", "keyevent", "KEYCODE_" + n)
+        time.sleep(wait)
+
+
+def fast(name, times):
+    """The key held down: one command, as fast as the TV takes them."""
+    sh("shell", "input keyevent " + " ".join(["KEYCODE_" + name] * times), timeout=120)
+
+
+def tree():
+    for _ in range(6):
+        sh("shell", "uiautomator dump /sdcard/ui.xml")
+        x = sh("shell", "cat /sdcard/ui.xml")
+        try:
+            return ET.fromstring(x[x.index("<?xml"):])
+        except Exception:
+            time.sleep(1)
+    return ET.fromstring("<hierarchy/>")
+
+
+def words(n):
+    return " | ".join(t for t in (x.get("text") or x.get("content-desc") or "" for x in n.iter("node")) if t)
+
+
+def focused(t=None):
+    """What's selected: its text, and where it is."""
+    for n in (t or tree()).iter("node"):
+        if n.get("focused") == "true":
+            b = list(map(int, re.findall(r"-?\d+", n.get("bounds"))))
+            return words(n), b
+    return "", None
+
+
+def shot(name):
+    steps[0] += 1
+    with open("%s/%02d-%s.png" % (OUT, steps[0], name), "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
+
+
+def check(ok, what):
+    print(("ok      " if ok else "FAILED  ") + what, flush=True)
+    if not ok:
+        failures.append(what)
+        shot("erro")
+    return ok
+
+
+def reset(): sh("shell", "dumpsys gfxinfo io.freemytv:home reset")
+
+
+def frames(what):
+    o = sh("shell", "dumpsys gfxinfo io.freemytv:home")
+    g = lambda p: (re.search(p, o) or [None, "?"])[1]
+    print("        %-34s frames %s, late %s, 50%% %s ms, 90%% %s ms, 99%% %s ms" % (what, g(r"Total frames rendered: (\d+)"),
+          g(r"Janky frames: (\d+ \([\d.]+%\))"), g(r"50th percentile: (\d+)"), g(r"90th percentile: (\d+)"), g(r"99th percentile: (\d+)")), flush=True)
+
+
+def goto(tab):
+    """From anywhere in Assistir: up to the pill, along it to the tab."""
+    for _ in range(40):
+        t, b = focused()
+        if b and b[1] < 130 * H // 720 and b[0] > W * 0.2 and b[2] < W * 0.82: break
+        key("DPAD_UP", wait=0.1)
+    order = [n.get("text") for n in tree().iter("node") if n.get("text") in ("Início", "Filmes", "Séries", "Ao vivo", "Buscar", "Ajustes", "Para você", "Descobrir", "Rankings")]
+    at = focused()[0]
+    if at not in order or tab not in order: return check(False, "pill: %s → %s (in %s)" % (at, tab, order))
+    d = order.index(tab) - order.index(at)
+    key(*["DPAD_RIGHT" if d > 0 else "DPAD_LEFT"] * abs(d))
+    time.sleep(1.2)
+    return check(focused()[0] == tab, "pill: on " + tab)
+
+
+def add_list(user, name):
+    for _ in range(25):
+        if "Adicionar pelo celular" in focused()[0]: break
+        key("DPAD_DOWN", wait=0.2)
+    if not check("Adicionar pelo celular" in focused()[0], "Ajustes: reaches “Adicionar pelo celular”"): return
+    key("DPAD_CENTER")
+    time.sleep(1.5)
+    shot("qr")
+    m = re.search(r"Código: (\d{4})", words(tree()))
+    if not check(m is not None, "the phone's code is on screen"): return
+    sh("forward", "tcp:8686", "tcp:8686")
+    body = urllib.parse.urlencode({"code": m[1], "name": name, "server": "http://10.0.2.2:8900", "user": user, "pass": "x"}).encode()
+    try:
+        page = urllib.request.urlopen("http://127.0.0.1:8686/add", body, timeout=90).read().decode()
+    except Exception as e:
+        page = str(e)
+    check("onectad" in page or "pronto" in page.lower(), "list “%s” added from the phone" % name)
+    time.sleep(8)
+    shot("lista-" + user)
+
+
+server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "server.py"), "8900"])
+try:
+    sh("root"); time.sleep(3); sh("wait-for-device")
+    W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("shell", "wm size"))[-1])
+    print("screen", W, H)
+    sh("install", "-r", "FreeMyTV.apk", timeout=180)
+    sh("shell", "settings put global window_animation_scale 1")
+    sh("logcat", "-c")
+    sh("shell", "am start -W -n io.freemytv/.HomeActivity")
+    time.sleep(8)
+    shot("inicio")
+    sh("shell", "am start -W -n io.freemytv/.MoviesActivity --ei tab 7")
+    time.sleep(4)
+    shot("primeira-vez")
+    exec(open(os.path.join(os.path.dirname(__file__), "passos.py")).read())
+    o = sh("logcat", "-d", "-t", "4000")
+    crash = [l for l in o.splitlines() if "FATAL EXCEPTION" in l or "ANR in io.freemytv" in l or ("AndroidRuntime" in l and " E " in l)]
+    check(not crash, "no crash" + ("" if not crash else "\n" + "\n".join(crash[:25])))
+    open(OUT + "/log.txt", "w").write(sh("logcat", "-d", "-s", "FreeMyTV"))
+    m = sh("shell", "dumpsys meminfo io.freemytv:home")
+    print("        memory: " + " ".join((re.search(r"TOTAL.*", m) or ["?"])[0].split()[:3]))
+finally:
+    server.kill()
+print("\n%d problem(s)" % len(failures))
+for f in failures: print(" - " + f.splitlines()[0])
+sys.exit(1 if failures else 0)
