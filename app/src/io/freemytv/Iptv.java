@@ -1031,7 +1031,7 @@ final class Iptv {
     /** "Batman (2022) [4K]" → "Batman (2022)" for showing. */
     static String display(Version v) {
         String s = PREFIX.matcher(v.raw).replaceFirst("");
-        s = MARKS.matcher(s).replaceAll(" ");
+        s = QUALITY_MARKS.matcher(s).replaceAll(" ");
         return TAIL.matcher(SPACES.matcher(s).replaceAll(" ")).replaceFirst("").trim();
     }
 
@@ -1269,7 +1269,7 @@ final class Iptv {
     // MARK: - Names and versions
 
     private static final Pattern YEAR = Pattern.compile("(?<![0-9])(19[3-9][0-9]|20[0-4][0-9])(?![0-9])");
-    private static final Pattern MARKS = Pattern.compile("\\[[^\\]]*\\]|(?i:\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b)"),
+    private static final Pattern QUALITY_MARKS = Pattern.compile("\\[[^\\]]*\\]|(?i:\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b)"),
             SPACES = Pattern.compile("\\s+"), TAIL = Pattern.compile("[\\s\\-|]+$");
     private static final Pattern PREFIX = Pattern.compile("^\\s*(\\|?[A-Za-z]{2,3}\\|?)\\s*[|:\\-]\\s+");
     private static final Pattern BRACKETS = Pattern.compile("[\\[(][^\\])]*[\\])]");
