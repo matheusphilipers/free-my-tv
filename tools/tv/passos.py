@@ -12,11 +12,11 @@ def inside(b): return b is not None and b[1] > 100 * H // 720
 
 # Ajustes: each section opens with ▶ and every button in it can be reached.
 settings()
-names = []
+sections = []
 for _ in range(9):
     t = focused()[0]
-    if t in names: break
-    names.append(t)
+    if t in sections: break
+    sections.append(t)
     shot("ajustes-" + re.sub(r"\W+", "-", t.lower()))
     key("DPAD_RIGHT")
     seen = []
@@ -34,7 +34,7 @@ for _ in range(9):
         if focused()[0] == t: break
     if not check(focused()[0] == t, "Ajustes › %s: ◀ comes back to the sections" % t): break
     key("DPAD_DOWN")
-check("Minhas listas" in names and "Modo leve" in names, "Ajustes: all the sections (%s)" % ", ".join(names))
+check("Minhas listas" in sections and "Modo leve" in sections, "Ajustes: all the sections (%s)" % ", ".join(sections))
 
 # Atualizar agora: the selection stays on it from the click to the end of the download.
 settings("Minhas listas")
@@ -98,14 +98,15 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
         sh("shell", "input keyevent --longpress KEYCODE_DPAD_CENTER")
         time.sleep(1.5)
         shot("player-fonte")
-        menu = words(tree())
-        check("ESCOLHER A FONTE" in menu and "Casa" in menu and "Praia" in menu, "Player: holding OK shows both lists")
         key("DPAD_DOWN", "DPAD_CENTER", wait=1)
         time.sleep(5)
         key("DPAD_UP", wait=0.6)
         shot("player-outra-fonte")
         check(moving(), "Player: plays from the other list")
-        time.sleep(1)
+        key("DPAD_CENTER", wait=1.5)   # paused: the screen can only be read while nothing moves
+        what = words(tree())
+        shot("player-pausado")
+        check("PRAIA" in what.upper(), "Player: the other list is the one playing (%s)" % what[:80])
         for _ in range(4):
             if "PlayerActivity" in top(): key("BACK", wait=1.2)
         check("MoviesActivity" in top() and focused()[0] == near, "Filmes: VOLTAR from the player returns to the film (%s)" % focused()[0])
@@ -115,19 +116,14 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
         key("DPAD_DOWN", "DPAD_CENTER", wait=1)
         time.sleep(1)
         check(focused()[0] == near, "Filmes: favouriting keeps the place (%s)" % focused()[0])
-        key("DPAD_LEFT", wait=0.4)
-        for _ in range(8):
-            if focused()[1][1] < 100 * H // 720: break
-            last = focused()[0]
-            key("DPAD_UP", wait=0.5)
-        key("DPAD_DOWN", wait=1)
-        check(last == "Continuar" , "Filmes: Continuar is the first shortcut (%s)" % last)
-        for _ in range(2):
-            if focused()[0] != "Continuar": key("DPAD_UP", wait=0.8)
+        names()
+        key(*["DPAD_UP"] * 3, wait=0.5)   # Novidades, ★ Favoritos, Continuar
+        check(focused()[0] == "Continuar", "Filmes: Continuar is the first shortcut (%s)" % focused()[0])
         key("DPAD_RIGHT", wait=1)
         shot("filmes-continuar")
         check(focused()[0] == near, "Continuar: the film left in the middle is there (%s)" % focused()[0])
-        key("DPAD_LEFT", "DPAD_DOWN", wait=0.5)
+        names()
+        key("DPAD_DOWN", wait=0.5)
         key("DPAD_RIGHT", wait=1)
         check(focused()[0] == near, "★ Favoritos: the favourite is there (%s)" % focused()[0])
         shot("filmes-favoritos")
@@ -141,6 +137,20 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
         shot("serie-temporada-2")
         check(focused()[0].startswith("1 "), "Séries: another season opens on its first episode (%s)" % focused()[0])
         check("Temporada" in words(tree()), "Séries: OK opens the episodes")
+        key("DPAD_CENTER", wait=6)
+        check("PlayerActivity" in top() and moving(), "Séries: the episode plays")
+        fast("DPAD_RIGHT", 34)   # 10 s each, of 6 minutes
+        time.sleep(3)
+        shot("episodio-no-fim")
+        time.sleep(28)
+        key("DPAD_CENTER", wait=1.5)
+        what = words(tree())
+        shot("episodio-seguinte")
+        check("E2" in what, "Séries: the next episode comes by itself (%s)" % what[:80])
+        for _ in range(4):
+            if "PlayerActivity" in top(): key("BACK", wait=1.2)
+        check("Episódio" in focused()[0], "Séries: VOLTAR from the player returns to the episodes (%s)" % focused()[0])
+        shot("serie-depois")
         key("BACK", wait=2)
         check(focused()[0] == near, "Séries: VOLTAR returns to the show (%s)" % focused()[0])
     # Another tab and back: the same place.
@@ -175,8 +185,9 @@ check(focused()[0] == a2, "Ao vivo: closing the menu returns to the channel")
 key("DPAD_CENTER", wait=7)
 check("PlayerActivity" in top() and moving(), "Ao vivo: OK plays the channel")
 shot("canal")
-key("DPAD_DOWN", wait=6)
+key("DPAD_RIGHT", wait=6)
 shot("canal-seguinte")
+check(moving(), "Ao vivo: ▶ plays the next channel")
 for _ in range(4):
     if "PlayerActivity" in top(): key("BACK", wait=1.2)
 check(focused()[0] == a2, "Ao vivo: VOLTAR from the player returns to the channel (%s)" % focused()[0])

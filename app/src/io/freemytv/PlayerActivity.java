@@ -994,7 +994,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
                 if (lc != null && l.favourite(lc)) fav[0].setText("★  Favorito");
             });
             String key = ch.optString("key");
-            tool("▦  Mosaico", () -> {
+            if (!Lite.on()) tool("▦  Mosaico", () -> {
                 player.stop();   // free this list's screen for the mosaic
                 if (key.isEmpty()) startActivity(new Intent(this, MultiActivity.class)); else MultiActivity.add(this, key);
                 finish();

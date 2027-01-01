@@ -1088,7 +1088,7 @@ final class Iptv {
             Collections.sort(l, (a, b) -> a.added != b.added ? Integer.compare(b.added, a.added) : a.title.compareTo(b.title));
             Map<String, Integer> seen = new HashMap<>();
             for (Version v : l) once(out, seen, v);
-            return out;
+            return out.size() > 150 ? new ArrayList<>(out.subList(0, 150)) : out;
         }
         List<String> wanted = new ArrayList<>();
         if (key.equals(CONTINUE)) {

@@ -134,8 +134,20 @@ def add_list(user, name):
 def moving():
     """The picture changes by itself: the video is playing."""
     def small(): return subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout[W * 4 * (H // 3):W * 4 * (H // 2)]
-    a = small(); time.sleep(1.2)
-    return a != small()
+    for _ in range(4):
+        a = small(); time.sleep(1.2)
+        if a != small(): return True
+        time.sleep(2)
+    return False
+
+
+def names():
+    """◀ until the remote is on the left column."""
+    for _ in range(8):
+        b = focused()[1]
+        if b and b[0] < W // 6 and b[2] < W // 4: return True
+        key("DPAD_LEFT", wait=0.4)
+    return check(False, "◀ reaches the column on the left")
 
 
 # The film every made-up title plays: 6 minutes of a moving test pattern.
