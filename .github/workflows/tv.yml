@@ -45,11 +45,11 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/emulator" >> "$GITHUB_PATH"
-          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK" ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           mkdir -p "$SDK/cmdline-tools" && cp -r /usr/local/lib/android/sdk/cmdline-tools/latest "$SDK/cmdline-tools/latest"
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n tv -k "system-images;android-29;android-tv;x86" --force
-          cfg="$HOME/.android/avd/tv.avd/config.ini"
-          [ -f "$cfg" ] || cfg="$(find "$HOME" -path '*tv.avd/config.ini' | head -1)"
+          cfg="$ANDROID_AVD_HOME/tv.avd/config.ini"
           { echo "hw.lcd.width=$(echo ${{ matrix.size }} | cut -dx -f1)"; echo "hw.lcd.height=$(echo ${{ matrix.size }} | cut -dx -f2)"
             echo "hw.lcd.density=${{ matrix.density }}"; echo "hw.ramSize=${{ matrix.ram }}"; echo "hw.keyboard=yes"; echo "hw.dPad=yes"; } >> "$cfg"
       - name: Build
@@ -60,7 +60,6 @@ jobs:
       - name: Walk through every screen
         run: |
           pip install -q pillow
-          avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; "$avdmanager" list avd | head -20; emulator -list-avds
           emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.ram }} > emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 emulator.log; adb devices; exit 1; }
           python3 tools/tv/robot.py ${{ matrix.version }}

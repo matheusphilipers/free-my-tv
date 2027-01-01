@@ -6,8 +6,10 @@ final class Spring {
     private final float response, damping;
 
     Spring(float response, float damping, float initial) {
-        this.response = response;
-        this.damping = damping;
+        // Light mode: the same move in half the time and without the bounce. Fewer frames to draw, and a weak box
+        // feels quick instead of late.
+        this.response = Lite.on() ? response * 0.55f : response;
+        this.damping = Lite.on() ? 1 : damping;
         value = target = initial;
     }
 

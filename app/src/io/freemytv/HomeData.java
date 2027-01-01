@@ -390,7 +390,8 @@ final class HomeData {
         if (theme.equals("light")) return false;
         // With the movies on, the home screen is a dark film picture all day long: the other screens stay dark too,
         // or each step between them would go from dark to light and back.
-        if (!Lite.tmdbKey().isEmpty()) return true;
+        // (Light mode too: posters and the player are dark anyway.)
+        if (Lite.on() || !Lite.tmdbKey().isEmpty()) return true;
         long t = Shaders.timeOfDay(now, 0);
         long rise = Shaders.timeOfDay(weather.sunrise, 6 * 60 * 60_000L);
         long set = Shaders.timeOfDay(weather.sunset, 18 * 60 * 60_000L);
