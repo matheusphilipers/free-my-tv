@@ -60,6 +60,9 @@ jobs:
       - name: Walk through every screen
         run: |
           pip install -q pillow
+          # The emulator takes this key as allowed when it starts, so it has to be there before.
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          adb start-server
           emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.ram }} > emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 emulator.log; adb devices; exit 1; }
           python3 tools/tv/robot.py ${{ matrix.version }}
