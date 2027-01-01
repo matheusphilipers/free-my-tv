@@ -64,7 +64,14 @@ jobs:
           mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
           adb start-server
           emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.ram }} > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 emulator.log; adb devices; exit 1; }
+          up=""
+          for i in $(seq 60); do
+            sleep 8
+            state="$(adb get-state 2>&1 | tail -1)"; up="$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            [ $((i % 6)) = 1 ] && echo "$((i * 8)) s: $state, boot ${up:-no}"
+            [ "$up" = 1 ] && break
+          done
+          [ "$up" = 1 ] || { ls -la "$HOME/.android"; env | grep -i android; tail -40 emulator.log; exit 1; }
           python3 tools/tv/robot.py ${{ matrix.version }}
       # The same pictures, small, in the log (for whoever can read the log but not the files).
       - if: always()
