@@ -79,6 +79,9 @@ def frames(what):
 
 def goto(tab):
     """From anywhere in Assistir: up to the pill, along it to the tab."""
+    if "MoviesActivity" not in sh("shell", "dumpsys activity activities | grep mResumed"):
+        shot("saiu")
+        raise SystemExit("left Assistir before going to " + tab)
     for _ in range(40):
         t, b = focused()
         if b and b[1] < 130 * H // 720 and b[0] > W * 0.2 and b[2] < W * 0.82: break
@@ -127,17 +130,22 @@ def add_list(user, name):
 
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "server.py"), "8900"])
 try:
-    sh("root"); time.sleep(3); sh("wait-for-device")
+    sh("shell", "settings put secure user_setup_complete 1")
     W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("shell", "wm size"))[-1])
     print("screen", W, H)
-    sh("install", "-r", "FreeMyTV.apk", timeout=180)
+    print(sh("install", "-r", "-g", "FreeMyTV.apk", timeout=180).strip())
     sh("shell", "settings put global window_animation_scale 1")
     sh("logcat", "-c")
     sh("shell", "am start -W -n io.freemytv/.HomeActivity")
     time.sleep(8)
     shot("inicio")
-    sh("shell", "am start -W -n io.freemytv/.MoviesActivity --ei tab 3")
-    time.sleep(4)
+    # Assistir isn't open to other apps: in by the microphone button's door (it opens Buscar).
+    sh("shell", "am start -W -n io.freemytv/.VoiceActivity -a android.intent.action.ASSIST")
+    time.sleep(6)
+    if "MoviesActivity" not in sh("shell", "dumpsys activity activities | grep mResumed"):
+        shot("nao-abriu")
+        print(sh("logcat", "-d", "-t", "300", "-s", "FreeMyTV:*", "AndroidRuntime:*", "ActivityTaskManager:*")[-4000:])
+        sys.exit("Assistir didn't open")
     shot("primeira-vez")
     exec(open(os.path.join(os.path.dirname(__file__), "passos.py")).read())
     o = sh("logcat", "-d", "-t", "4000")
