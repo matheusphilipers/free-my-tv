@@ -4,6 +4,35 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 `<versão> (<código do commit>)`, por exemplo `1.2 (ab12cd3)`; os pacotes da LG e da Samsung têm a versão própria
 (`1.2.0` desde o Esportes na web), que só muda quando o `web/` muda.
 
+## 1.5 (2027-01-01)
+
+### Alterado
+
+- **Filmes, Séries e Ao vivo muito mais leves.** As listas são desenhadas numa tela só, e só o que aparece nela: abrir uma
+  categoria com milhares de títulos não monta mais centenas de peças. As capas carregam a partir do que está na tela.
+- **Sem "Mostrar mais":** a categoria inteira está lá, é só descer.
+- **Ajustes por seções** (Minhas listas, Adicionar lista, Reprodução…), à esquerda, com uma de cada vez à direita.
+- **Três aparências que não se confundem:** onde o controle está (branco), o que está escolhido (âmbar) e um botão
+  principal. Antes o escolhido e o selecionado eram os dois brancos.
+- **Episódios no mesmo padrão:** temporadas à esquerda, episódios à direita, aberto no que você estava vendo.
+- **VOLTAR sobe um passo:** do conteúdo para as abas, das abas para a tela inicial. ▼ devolve ao mesmo título.
+- Letras maiores nas listas, e o ano embaixo do nome.
+- **Modo leve:** visual escuro como o completo, movimentos mais curtos e nada cresce ao ser selecionado.
+
+### Corrigido
+
+- A seleção voltava para o topo ao carregar mais títulos, ao trocar de aba e enquanto uma lista baixava.
+- *Atualizar agora* podia ficar fora da tela ou perder a seleção no meio do download.
+- Fechar o menu de um canal levava a seleção para as abas.
+- Passar por cima de *Início* já saía do Assistir; agora só com o OK.
+- Uma série que o catálogo não conhece abre os episódios direto da lista.
+- O mosaico não aparece mais no modo leve, que não o tem.
+
+### Para quem desenvolve
+
+- **TV virtual** (`tools/tv`, `.github/workflows/tv.yml`): a cada pull request, uma Android TV percorre todas as telas só com
+  o controle, nas duas versões, com uma lista inventada, e falha se a seleção se perder.
+
 ## 1.4 (2026-12-26)
 
 ### Adicionado

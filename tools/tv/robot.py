@@ -140,6 +140,8 @@ try:
     sh("shell", "settings put global window_animation_scale 1")
     sh("logcat", "-c")
     print(sh("shell", "cmd package set-home-activity io.freemytv/.HomeActivity").strip())   # as on a TV in Free My TV mode
+    for p in ("com.google.android.tungsten.setupwraith", "com.google.android.tvlauncher"):   # in this order, as HomeMode does
+        print(sh("shell", "pm disable-user --user 0 " + p).strip())
     sh("shell", "am start -W -n io.freemytv/.HomeActivity")
     time.sleep(8)
     shot("inicio")
