@@ -1046,7 +1046,7 @@ final class Iptv {
             out.add(new String[] {CONTINUE, "Continuar"});
             break;
         }
-        if (favourites(kind).length() > 0) out.add(new String[] {FAVOURITES, "★ Favoritos"});
+        if (saved(kind).length() > 0) out.add(new String[] {FAVOURITES, "★ Favoritos"});
         for (Source s : sources()) if (newest.containsKey(s.id + kind)) { out.add(new String[] {NEW, "Novidades"}); break; }
         return out;
     }
@@ -1101,12 +1101,12 @@ final class Iptv {
             for (String t : wanted) if (found.containsKey(t)) once(out, seen, found.get(t));
             return out;
         }
-        JSONArray a = favourites(kind);
+        JSONArray a = saved(kind);
         for (int i = a.length() - 1; i >= 0; i--) wanted.add(a.optString(i));   // the last one added first
         Map<String, Version> best = new HashMap<>();
         java.util.Set<String> names = new java.util.HashSet<>(wanted);
         all(kind, v -> {
-            String id = favouriteId(v);
+            String id = savedId(v);
             if (!names.contains(id)) return;
             Version had = best.get(id);
             if (had == null || v.score > had.score) best.put(id, v);
@@ -1116,24 +1116,24 @@ final class Iptv {
     }
 
     // Saved by name, not by the list's number: they survive changing lists.
-    private static String favouriteId(Version v) { return v.title + "|" + v.year; }
+    private static String savedId(Version v) { return v.title + "|" + v.year; }
 
-    private JSONArray favourites(String kind) {
-        try { return new JSONArray(prefs.getString("favourites." + kind, "[]")); } catch (Exception e) { return new JSONArray(); }
+    private JSONArray saved(String kind) {
+        try { return new JSONArray(prefs.getString("saved." + kind, "[]")); } catch (Exception e) { return new JSONArray(); }
     }
 
-    boolean favourite(Version v) {
-        JSONArray a = favourites(v.kind);
-        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(favouriteId(v))) return true;
+    boolean isSaved(Version v) {
+        JSONArray a = saved(v.kind);
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(savedId(v))) return true;
         return false;
     }
 
-    void toggleFavourite(Version v) {
-        JSONArray a = favourites(v.kind), out = new JSONArray();
+    void toggleSaved(Version v) {
+        JSONArray a = saved(v.kind), out = new JSONArray();
         boolean had = false;
-        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(favouriteId(v))) had = true; else out.put(a.optString(i));
-        if (!had) out.put(favouriteId(v));
-        prefs.edit().putString("favourites." + v.kind, out.toString()).apply();
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(savedId(v))) had = true; else out.put(a.optString(i));
+        if (!had) out.put(savedId(v));
+        prefs.edit().putString("saved." + v.kind, out.toString()).apply();
     }
 
     /** Adds a title, or takes the place of a worse copy of it. */

@@ -60,11 +60,11 @@ final class ChannelMenu {
     /** The sheet for one of your lists' films or shows: open, favourite, and out of Continuar. */
     static void title(Activity a, Iptv.Version v, boolean inContinue, Runnable open, Runnable changed) {
         Iptv iptv = Iptv.get(a);
-        boolean show = v.kind.equals("tv"), fav = iptv.favourite(v);
+        boolean show = v.kind.equals("tv"), fav = iptv.isSaved(v);
         Sheet s = new Sheet(a, show ? "SÉRIE" : "FILME", Iptv.name(v), (v.year.isEmpty() ? "" : v.year + " · ") + v.label() + " · " + v.source.name);
         View first = s.item(show ? "☰   Ver episódios" : "▶   Assistir", "", () -> { s.close(); open.run(); });
         s.item(fav ? "★   Tirar dos favoritos" : "☆   Favoritar", fav ? "Sai de ★ Favoritos" : "Fica em ★ Favoritos, no topo de " + (show ? "Séries" : "Filmes"), () -> {
-            iptv.toggleFavourite(v);
+            iptv.toggleSaved(v);
             s.close();
             TvUi.notice(a, fav ? "Tirado dos favoritos" : "Adicionado aos favoritos", false);
             changed.run();
