@@ -92,11 +92,23 @@ def goto(tab):
     return check(focused()[0] == tab, "pill: on " + tab)
 
 
+def settings(section=None):
+    """Ajustes, on its list of sections (or on one of them)."""
+    goto("Ajustes")
+    key("DPAD_DOWN", wait=0.5)
+    for _ in range(9):
+        if not section or focused()[0] == section: return True
+        key("DPAD_DOWN", wait=0.25)
+    for _ in range(9):
+        if focused()[0] == section: return True
+        key("DPAD_UP", wait=0.25)
+    return check(False, "Ajustes: reaches the section “%s”" % section)
+
+
 def add_list(user, name):
-    for _ in range(25):
-        if "Adicionar pelo celular" in focused()[0]: break
-        key("DPAD_DOWN", wait=0.2)
-    if not check("Adicionar pelo celular" in focused()[0], "Ajustes: reaches “Adicionar pelo celular”"): return
+    settings("Adicionar lista")
+    key("DPAD_RIGHT")
+    if not check("Adicionar pelo celular" in focused()[0], "Adicionar lista: the phone button comes first"): return
     key("DPAD_CENTER")
     time.sleep(1.5)
     shot("qr")
@@ -124,7 +136,7 @@ try:
     sh("shell", "am start -W -n io.freemytv/.HomeActivity")
     time.sleep(8)
     shot("inicio")
-    sh("shell", "am start -W -n io.freemytv/.MoviesActivity --ei tab 7")
+    sh("shell", "am start -W -n io.freemytv/.MoviesActivity --ei tab 3")
     time.sleep(4)
     shot("primeira-vez")
     exec(open(os.path.join(os.path.dirname(__file__), "passos.py")).read())

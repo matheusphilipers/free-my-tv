@@ -500,34 +500,37 @@ final class Iptv {
      * are, also every 3 hours (a light download: only the channels). `force` (the Atualizar button): everything now.
      * A list whose download failed is tried again after half an hour, not on every screen opened.
      */
-    void refresh(boolean force) {
+    void refresh(boolean force) { for (Source s : sources()) refresh(s, force); }
+
+    /** One list now, whatever its age. */
+    void refresh(Source s) { refresh(s, true); }
+
+    private void refresh(Source s, boolean force) {
         long now = System.currentTimeMillis();
-        for (Source s : sources()) {
-            if (s.loading || queued.contains(s.id)) continue;
-            // The index file, not the one in memory: right after the TV starts it's still being read.
-            boolean have = new File(context.getFilesDir(), "iptv-" + s.id + ".tsv").isFile();
-            boolean full = force || !have || !sameDay(s.at, now) || now - s.at > DAY;
-            boolean live = !full && (!sameDay(s.liveAt, now) || now - s.liveAt > LIVE_EVERY);
-            if (!full && !live) continue;
-            Long last = tried.get(s.id);
-            if (!force && last != null && now - last < RETRY) continue;
-            queued.add(s.id);
-            tried.put(s.id, now);
-            AppLog.w("iptv " + s.name + ": " + (full ? "downloading the catalog" : "downloading the live channels"));
-            io.execute(() -> {
-                try {
-                    login(s);
-                    if (full) refreshIndex(s); else refreshLive(s);
-                    tried.remove(s.id);
-                } catch (Exception e) {
-                    s.error = message(e);
-                    AppLog.w("iptv " + s.name + ": " + e.getMessage());
-                    changed();
-                } finally {
-                    queued.remove(s.id);
-                }
-            });
-        }
+        if (s.loading || queued.contains(s.id)) return;
+        // The index file, not the one in memory: right after the TV starts it's still being read.
+        boolean have = new File(context.getFilesDir(), "iptv-" + s.id + ".tsv").isFile();
+        boolean full = force || !have || !sameDay(s.at, now) || now - s.at > DAY;
+        boolean live = !full && (!sameDay(s.liveAt, now) || now - s.liveAt > LIVE_EVERY);
+        if (!full && !live) return;
+        Long last = tried.get(s.id);
+        if (!force && last != null && now - last < RETRY) return;
+        queued.add(s.id);
+        tried.put(s.id, now);
+        AppLog.w("iptv " + s.name + ": " + (full ? "downloading the catalog" : "downloading the live channels"));
+        io.execute(() -> {
+            try {
+                login(s);
+                if (full) refreshIndex(s); else refreshLive(s);
+                tried.remove(s.id);
+            } catch (Exception e) {
+                s.error = message(e);
+                AppLog.w("iptv " + s.name + ": " + e.getMessage());
+                changed();
+            } finally {
+                queued.remove(s.id);
+            }
+        });
     }
 
     private static boolean sameDay(long a, long b) {
@@ -979,14 +982,9 @@ final class Iptv {
         List<Version> all = cats == null ? null : cats.get(kind + "|" + name);
         if (all == null) return Collections.emptyList();
         if (kind.equals("live")) return all;
-        List<Version> out = new ArrayList<>();
-        Map<String, Version> seen = new HashMap<>();
-        for (Version v : all) {
-            String key = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
-            Version had = seen.get(key);
-            if (had == null) { seen.put(key, v); out.add(v); }
-            else if (v.score > had.score) { out.set(out.indexOf(had), v); seen.put(key, v); }
-        }
+        List<Version> out = new ArrayList<>(all.size());
+        Map<String, Integer> seen = new HashMap<>(all.size() * 2);
+        for (Version v : all) once(out, seen, v);
         return out;
     }
 
@@ -1014,24 +1012,27 @@ final class Iptv {
     /** A merged category: what each list has under that name, each title once (its best version). */
     List<Version> mergedCategory(String kind, String key) {
         List<Version> out = new ArrayList<>();
-        Map<String, Version> seen = new HashMap<>();
+        Map<String, Integer> seen = new HashMap<>();   // title → its place in the list
         for (Source s : sources()) for (String c : categories(s, kind)) {
             if (!categoryKey(c).equals(key)) continue;
-            for (Version v : category(s, kind, c)) {
-                String k = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
-                Version had = seen.get(k);
-                if (had == null) { seen.put(k, v); out.add(v); }
-                else if (v.score > had.score) { out.set(out.indexOf(had), v); seen.put(k, v); }
-            }
+            for (Version v : category(s, kind, c)) once(out, seen, v);
         }
         return out;
+    }
+
+    /** Adds a title, or takes the place of a worse copy of it. */
+    static void once(List<Version> out, Map<String, Integer> seen, Version v) {
+        String key = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
+        Integer at = seen.get(key);
+        if (at == null) { seen.put(key, out.size()); out.add(v); }
+        else if (v.score > out.get(at).score) out.set(at, v);
     }
 
     /** "Batman (2022) [4K]" → "Batman (2022)" for showing. */
     static String display(Version v) {
         String s = PREFIX.matcher(v.raw).replaceFirst("");
-        s = s.replaceAll("\\[[^\\]]*\\]", " ").replaceAll("(?i)\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b", " ");
-        return s.replaceAll("\\s+", " ").replaceAll("[\\s\\-|]+$", "").trim();
+        s = MARKS.matcher(s).replaceAll(" ");
+        return TAIL.matcher(SPACES.matcher(s).replaceAll(" ")).replaceFirst("").trim();
     }
 
     List<Program> guide(Version channel) { return guide(channel, 4); }
@@ -1268,6 +1269,8 @@ final class Iptv {
     // MARK: - Names and versions
 
     private static final Pattern YEAR = Pattern.compile("(?<![0-9])(19[3-9][0-9]|20[0-4][0-9])(?![0-9])");
+    private static final Pattern MARKS = Pattern.compile("\\[[^\\]]*\\]|(?i:\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b)"),
+            SPACES = Pattern.compile("\\s+"), TAIL = Pattern.compile("[\\s\\-|]+$");
     private static final Pattern PREFIX = Pattern.compile("^\\s*(\\|?[A-Za-z]{2,3}\\|?)\\s*[|:\\-]\\s+");
     private static final Pattern BRACKETS = Pattern.compile("[\\[(][^\\])]*[\\])]");
     private static final String[] NOISE = {"4k", "uhd", "fhd", "hd", "sd", "hdr", "hdr10", "dv", "2160p", "1080p", "720p", "480p", "h264", "h265",

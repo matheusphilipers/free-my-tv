@@ -18,7 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Posters, backdrops and photos for the movie screens: downloaded once (kept on disk for 14 days), decoded down to
@@ -28,14 +30,24 @@ import java.util.concurrent.Executors;
 final class Img {
     interface Listener { void onImage(); }
 
-    private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(32 * 1024 * 1024) {
+    private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>((Lite.on() ? 20 : 32) * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount(); }
     };
     private static final Map<String, List<ImageView>> WAITING = new HashMap<>();
     private static final java.util.Set<String> LOADING = new java.util.HashSet<>();
     // A failed image is tried again after a few minutes (the network may have been down), not on every frame.
     private static final Map<String, Long> FAILED = new HashMap<>();
-    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    /** The last asked first: going down a long list, what's on screen now matters, not what went by. */
+    private static final class Latest extends LinkedBlockingDeque<Runnable> {
+        @Override public boolean offer(Runnable r) { return offerFirst(r); }
+    }
+    private static final Latest QUEUE = new Latest();
+    private static final int WORKERS = Lite.on() ? 2 : 3, MOST_WAITING = 60;
+    /** Below the screen's own thread: decoding pictures mustn't make the arrows wait. */
+    private static final ExecutorService IO = new ThreadPoolExecutor(WORKERS, WORKERS, 0, TimeUnit.SECONDS, QUEUE, r -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "img"));
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<Listener> LISTENERS = new ArrayList<>();
     private static Context app;
@@ -83,6 +95,9 @@ final class Img {
         return null;
     }
 
+    /** The bitmap if it's loaded; never starts loading it (a list going by too fast to see its pictures). */
+    static Bitmap ready(String url) { return url == null || url.isEmpty() ? null : MEMORY.get(url); }
+
     /** Shows the image in the view (now if it's loaded, else when it arrives, if the view still wants it). */
     static void into(ImageView v, String url, int maxW) {
         v.setTag(url);
@@ -104,7 +119,31 @@ final class Img {
             if (failed != null && System.currentTimeMillis() - failed < 5 * 60_000L) return;
             if (!LOADING.add(url)) return;
         }
-        IO.execute(() -> {
+        // Pictures that went by long ago are forgotten (asked for again if they come back on screen).
+        if (QUEUE.size() > MOST_WAITING) {
+            java.util.Iterator<Runnable> old = QUEUE.descendingIterator();
+            for (int n = QUEUE.size() - MOST_WAITING; n > 0 && old.hasNext(); n--) {
+                Runnable r = old.next();
+                if (r instanceof Load && ((Load) r).forgotten()) QUEUE.remove(r);
+            }
+        }
+        IO.execute(new Load(url, maxW));
+    }
+
+    private static final class Load implements Runnable {
+        final String url;
+        final int maxW;
+
+        Load(String url, int maxW) { this.url = url; this.maxW = maxW; }
+
+        /** True when no view waits for it any more. */
+        boolean forgotten() {
+            synchronized (WAITING) { if (WAITING.containsKey(url)) return false; }
+            synchronized (LOADING) { LOADING.remove(url); }
+            return true;
+        }
+
+        @Override public void run() {
             Bitmap b = null;
             try {
                 b = load(url, maxW);
@@ -123,7 +162,7 @@ final class Img {
                 if (list != null && done != null) for (ImageView v : list) if (url.equals(v.getTag())) v.setImageBitmap(done);
                 if (done != null) for (Listener l : new ArrayList<>(LISTENERS)) l.onImage();
             });
-        });
+        }
     }
 
     private static Bitmap load(String url, int maxW) throws Exception {

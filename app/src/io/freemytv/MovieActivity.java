@@ -395,7 +395,7 @@ public class MovieActivity extends Activity {
             ring.setStroke(ui.px(5), 0xFFFFFFFF);
             thumb.setOnFocusChangeListener((v, f) -> {
                 thumb.setForeground(f ? ring : null);
-                thumb.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
+                TvUi.grow(thumb, f, 1.06f);
             });
             // The episodes after this one play next, on their own.
             org.json.JSONArray next = Iptv.after(list, i, t.name, "tv:" + t.id + ":");
@@ -463,7 +463,7 @@ public class MovieActivity extends Activity {
         ring.setStroke(ui.px(5), 0xFFFFFFFF);
         box.setOnFocusChangeListener((v, f) -> {
             photo.setForeground(f ? ring : null);
-            photo.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(140).start();
+            TvUi.grow(photo, f, 1.08f);
         });
         return box;
     }

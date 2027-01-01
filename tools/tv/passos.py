@@ -1,36 +1,138 @@
 # The steps (robot.py runs them): what a person does, with what has to be true after each one.
-goto("Ajustes")
 add_list("a", "Casa")
-goto("Ajustes")
 add_list("b", "Praia")
 time.sleep(6)
 
-# Ajustes: every button can be reached with the arrows.
-goto("Ajustes")
-seen = []
-for _ in range(40):
-    key("DPAD_DOWN", wait=0.15)
-    t = focused()[0]
-    if t and t not in seen: seen.append(t)
-shot("ajustes-fim")
-print("        down Ajustes: " + " → ".join(s[:40] for s in seen))
-check(any("Atualizar" in s for s in seen), "Ajustes: reaches “Atualizar agora”")
 
-# Filmes: down the long category.
-goto("Filmes")
-shot("filmes")
+def inside(b): return b is not None and b[1] > 120 * H // 720
+
+
+# Ajustes: each section opens with ▶ and every button in it can be reached.
+settings()
+names = []
+for _ in range(9):
+    t = focused()[0]
+    if t in names: break
+    names.append(t)
+    shot("ajustes-" + re.sub(r"\W+", "-", t.lower()))
+    key("DPAD_RIGHT")
+    seen = []
+    for _ in range(14):
+        t2, b = focused()
+        if t2 in seen: break
+        seen.append(t2)
+        if b and not (0 <= b[1] and b[3] <= H + 2): check(False, "Ajustes › %s: “%s” is off the screen %s" % (t, t2, b))
+        key("DPAD_DOWN", wait=0.25)
+    print("        %s: %s" % (t, " → ".join(s[:30] for s in seen)))
+    check(len(seen) > 0 and seen[0] != t, "Ajustes › %s: ▶ goes into it" % t)
+    for _ in range(8):
+        key("DPAD_LEFT", wait=0.2)
+        if focused()[0] == t: break
+    if not check(focused()[0] == t, "Ajustes › %s: ◀ comes back to the sections" % t): break
+    key("DPAD_DOWN")
+check("Minhas listas" in names and "Modo leve" in names, "Ajustes: all the sections (%s)" % ", ".join(names))
+
+# Atualizar agora: the selection stays on it from the click to the end of the download.
+settings()
+for _ in range(9): key("DPAD_UP", wait=0.15)
+settings()
+key("DPAD_RIGHT")
+t = focused()[0]
+check("Atualizar agora" in t, "Minhas listas: “Atualizar agora” is the first button (%s)" % t)
+key("DPAD_CENTER", wait=0.2)
+lost = []
+for _ in range(8):
+    t, b = focused()
+    if not t or not ("tualiz" in t): lost.append(t)
+shot("atualizando")
+check(not lost, "Atualizar agora: the selection stays while it downloads (%s)" % lost)
+
+for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
+    goto(tab)
+    shot(word)
+    reset()
+    key("DPAD_DOWN", wait=0.6)
+    check(inside(focused()[1]), tab + ": ▼ goes into the categories")
+    fast("DPAD_DOWN", 8)
+    time.sleep(0.8)
+    shot(word + "-categoria")
+    fast("DPAD_UP", 8)
+    time.sleep(0.6)
+    check(inside(focused()[1]), tab + ": holding ▲ stops at the first category")
+    key("DPAD_RIGHT", wait=0.8)
+    first, b = focused()
+    shot(word + "-grade")
+    check(inside(b) and b[0] > W // 5, tab + ": ▶ goes into the grid (%s)" % first)
+    frames(tab + ", getting in")
+    reset()
+    down = 40 if tab == "Filmes" else 2
+    fast("DPAD_DOWN", down)
+    time.sleep(1)
+    frames(tab + ", %d down" % down)
+    far, b = focused()
+    time.sleep(1.5)
+    shot(word + "-embaixo")
+    print("        %s → %s" % (first, far))
+    check(inside(b) and far != first, tab + ": going down keeps the place")
+    key("DPAD_RIGHT", "DPAD_RIGHT", "DPAD_LEFT")
+    near, b = focused()
+    check(inside(b) and near != far, tab + ": ▶ and ◀ move by one")
+    key("BACK", wait=0.8)
+    check(focused()[0] == tab, tab + ": VOLTAR goes up to the pill")
+    key("DPAD_DOWN", wait=0.6)
+    check(focused()[0] == near, tab + ": ▼ returns to the same title")
+    if tab == "Séries":
+        key("DPAD_CENTER", wait=3)
+        shot("serie-episodios")
+        check("Temporada" in words(tree()), "Séries: OK opens the episodes")
+        key("BACK", wait=2)
+        check(focused()[0] == near, "Séries: VOLTAR returns to the show (%s)" % focused()[0])
+    # Another tab and back: the same place.
+    goto("Buscar")
+    goto(tab)
+    key("DPAD_DOWN", "DPAD_RIGHT", wait=0.8)
+    check(focused()[0] == near, tab + ": the place is kept after another tab (%s)" % focused()[0])
+
+goto("Ao vivo")
+time.sleep(1)
+shot("aovivo")
 reset()
-key("DPAD_DOWN", "DPAD_RIGHT", wait=0.6)
-shot("filmes-grade")
-first = focused()[0]
-fast("DPAD_DOWN", 30)
-time.sleep(1.5)
-frames("Filmes, 30 down")
-t, b = focused()
-shot("filmes-embaixo")
-print("        selected: %s %s" % (t[:60], b))
-check(b is not None and b[1] > 130 * H // 720, "Filmes: still in the grid after 30 down")
-for _ in range(3): key("DPAD_CENTER", wait=1.5) if "Mostrar mais" in focused()[0] else None
-t, b = focused()
-check(b is not None and b[1] > 130 * H // 720 and t != first, "Filmes: “Mostrar mais” keeps the place")
-shot("filmes-mais")
+key("DPAD_DOWN", wait=0.5)
+check(inside(focused()[1]), "Ao vivo: ▼ goes into the groups")
+fast("DPAD_DOWN", 3)
+time.sleep(0.8)
+key("DPAD_RIGHT", wait=1)
+a1, b = focused()
+check("Canal" in a1, "Ao vivo: ▶ goes into the channels (%s)" % a1)
+fast("DPAD_DOWN", 20)
+time.sleep(1.2)
+frames("Ao vivo, 20 down")
+a2, b = focused()
+shot("aovivo-embaixo")
+check("Canal" in a2 and a2 != a1, "Ao vivo: going down keeps the place (%s → %s)" % (a1, a2))
+sh("shell", "input keyevent --longpress KEYCODE_DPAD_CENTER")
+time.sleep(1)
+shot("aovivo-menu")
+check("Assistir" in focused()[0], "Ao vivo: holding OK opens the channel's menu")
+key("BACK", wait=0.8)
+check(focused()[0] == a2, "Ao vivo: closing the menu returns to the channel")
+
+goto("Buscar")
+shot("buscar")
+key("DPAD_DOWN", wait=0.5)
+sh("shell", "input text noite")
+time.sleep(3)
+key("ENTER", wait=2)
+shot("buscar-noite")
+for _ in range(3): key("DPAD_DOWN", wait=0.4)
+shot("buscar-noite-2")
+check(inside(focused()[1]), "Buscar: ▼ goes into what was found (%s)" % focused()[0][:50])
+
+goto("Filmes")
+key("BACK", wait=2)
+shot("volta-inicio")
+check("HomeActivity" in sh("shell", "dumpsys activity activities | grep mResumed"), "VOLTAR on the pill goes to the home screen")
+reset()
+for k in ("DPAD_DOWN", "DPAD_RIGHT", "DPAD_LEFT", "DPAD_UP", "DPAD_RIGHT", "DPAD_LEFT"): key(k, wait=0.3)
+frames("Início, moving around")
+shot("inicio-fim")

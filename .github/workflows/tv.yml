@@ -59,9 +59,14 @@ jobs:
           ./build.sh | tail -3
       - name: Walk through every screen
         run: |
+          pip install -q pillow
+          avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; "$avdmanager" list avd | head -20; emulator -list-avds
           emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.ram }} > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 emulator.log; adb devices; exit 1; }
           python3 tools/tv/robot.py ${{ matrix.version }}
+      # The same pictures, small, in the log (for whoever can read the log but not the files).
+      - if: always()
+        run: python3 tools/tv/telas.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:
