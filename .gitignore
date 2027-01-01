@@ -1,5 +1,6 @@
 # Your settings and signing key stay on your machine
 config.properties
+.config.bak
 *.keystore
 *.idsig
 
@@ -16,3 +17,5 @@ tools/.i18n-cache.json
 
 # Downloaded libraries (the IPTV player): fetched on the build machine, not committed
 libs/
+video/
+telas/

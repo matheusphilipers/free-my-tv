@@ -47,19 +47,51 @@ final class ChannelMenu {
         s.item(fav ? "★   Tirar dos favoritos" : "☆   Favoritar", fav ? "Sai de ★ Favoritos" : "Fica em ★ Favoritos, no topo do Ao vivo", () -> {
             lineup.toggleFavourite(ch);
             s.close();
-            android.widget.Toast.makeText(a, lineup.favourite(ch) ? "Adicionado aos favoritos" : "Tirado dos favoritos", android.widget.Toast.LENGTH_SHORT).show();
+            TvUi.notice(a, lineup.favourite(ch) ? "Adicionado aos favoritos" : "Tirado dos favoritos", false);
             if (changed != null) changed.run();
         });
-        s.item("▦   Adicionar ao mosaico", "Assista até 4 canais ao mesmo tempo", () -> {
+        if (!Lite.on()) s.item("▦   Adicionar ao mosaico", "Assista até 4 canais ao mesmo tempo", () -> {
             s.close();
             MultiActivity.add(a, ch.key);
         });
         s.open(first);
     }
 
+    /** The sheet for one of your lists' films or shows: open, favourite, and out of Continuar. */
+    static void title(Activity a, Iptv.Version v, boolean inContinue, Runnable open, Runnable changed) {
+        Iptv iptv = Iptv.get(a);
+        boolean show = v.kind.equals("tv"), fav = iptv.isSaved(v);
+        Sheet s = new Sheet(a, show ? "SÉRIE" : "FILME", Iptv.name(v), (v.year.isEmpty() ? "" : v.year + " · ") + v.label() + " · " + v.source.name);
+        View first = s.item(show ? "☰   Ver episódios" : "▶   Assistir", "", () -> { s.close(); open.run(); });
+        s.item(fav ? "★   Tirar dos favoritos" : "☆   Favoritar", fav ? "Sai de ★ Favoritos" : "Fica em ★ Favoritos, no topo de " + (show ? "Séries" : "Filmes"), () -> {
+            iptv.toggleSaved(v);
+            s.close();
+            TvUi.notice(a, fav ? "Tirado dos favoritos" : "Adicionado aos favoritos", false);
+            changed.run();
+        });
+        if (inContinue) s.item("✕   Tirar de Continuar", "Esquece onde você parou", () -> {
+            for (org.json.JSONObject o : PlayerActivity.Resume.list(a, 200))
+                if (v.kind.equals(o.optString("kind")) && v.tag().equals(Iptv.resumeTag(o))) PlayerActivity.Resume.finished(a, o.optString("key"));
+            s.close();
+            changed.run();
+        });
+        s.open(first);
+    }
+
     /** The channel's sources: OK plays from that one (and it comes first next time). `current`: the one playing, or -1. */
     static void sources(Activity a, String title, JSONArray alts, int current, Pick pick) {
-        Sheet s = new Sheet(a, "ESCOLHER A FONTE", title, "A que você escolher vira a primeira deste canal.");
+        sources(a, title, "A que você escolher vira a primeira deste canal.", alts, current, pick);
+    }
+
+    /** The lists that have a film or a show, as sources() takes them. */
+    static JSONArray labels(java.util.List<Iptv.Version> versions) {
+        JSONArray out = new JSONArray();
+        for (Iptv.Version v : versions) try { out.put(new org.json.JSONObject().put("label", v.sourceLabel())); } catch (Exception ignored) {}
+        return out;
+    }
+
+    static void sources(Activity a, String title, String about, JSONArray alts, int current, Pick pick) {
+        Sheet s = new Sheet(a, "ESCOLHER A FONTE", title, about);
         View first = null;
         for (int k = 0; k < alts.length(); k++) {
             final int index = k;
@@ -134,7 +166,10 @@ final class ChannelMenu {
             return r;
         }
 
+        private View before;   // what the remote was on: it goes back there
+
         void open(View first) {
+            before = a.getCurrentFocus();
             content.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
             View sheet = shade.getChildAt(0);
             sheet.setTranslationX(width);
@@ -143,7 +178,11 @@ final class ChannelMenu {
             if (first != null) first.post(first::requestFocus);
         }
 
-        void close() { if (shade.getParent() != null) content.removeView(shade); }
+        void close() {
+            if (shade.getParent() == null) return;
+            if (before != null && before.isAttachedToWindow()) before.requestFocus();   // first: a removed view's focus goes to the top of the screen
+            content.removeView(shade);
+        }
 
         /** BACK closes; the arrows stay inside the sheet (the screen under it mustn't take them). */
         private void keys(ViewGroup g) {

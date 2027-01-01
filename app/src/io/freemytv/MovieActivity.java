@@ -42,7 +42,7 @@ public class MovieActivity extends Activity {
         ui = new TvUi(this, true);
         movies = Movies.get(this);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0A0C12);
+        root.setBackgroundColor(TvUi.NIGHT);
         status = ui.text("Carregando…", 28, Ui.medium, 0xB3FFFFFF);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
         root.addView(status, sp);
@@ -66,10 +66,10 @@ public class MovieActivity extends Activity {
         Img.into(back, Img.tmdb(t.backdrop, "w1280"), ui.px(1920));
         root.addView(back, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
         View left = new View(this);
-        left.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF50A0C12, 0xCC0A0C12, 0x330A0C12}));
+        left.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF50B0E14, 0xCC0B0E14, 0x330B0E14}));
         root.addView(left, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
         View bottom = new View(this);
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000A0C12, 0x800A0C12, 0xFF0A0C12}));
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000B0E14, 0x800B0E14, 0xFF0B0E14}));
         root.addView(bottom, new FrameLayout.LayoutParams(MATCH, ui.px(1080)));
 
         ScrollView scroll = new ScrollView(this);
@@ -168,13 +168,11 @@ public class MovieActivity extends Activity {
         buttons.setClipChildren(false);
         TvUi.Chip first = null;
         List<Iptv.Version> iptv = Iptv.get(this).versions(t);
-        LinearLayout versionsBox = ui.column();
-        versionsBox.setVisibility(View.GONE);
         if (!iptv.isEmpty()) {
             Iptv.Version best = iptv.get(0);
             if (t.kind.equals("movie")) {
                 int at = PlayerActivity.Resume.position(this, "movie:" + t.id);
-                TvUi.Chip play = ui.button(at > 0 ? "▶  Continuar de " + clock(at) : "▶  Assistir · " + best.label(), true, () -> playMovie(t, best));
+                TvUi.Chip play = ui.button(at > 0 ? "▶  Continuar de " + clock(at) : "▶  Assistir · " + best.label(), true, () -> playMovie(t, source[0]));
                 buttons.addView(play, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
                 first = play;
             } else {
@@ -183,11 +181,18 @@ public class MovieActivity extends Activity {
                 buttons.addView(eps, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
                 first = eps;
             }
+            source[0] = best;
             if (iptv.size() > 1) {
-                TvUi.Chip vers = ui.button("Versões (" + iptv.size() + ")", false, null);
-                vers.setOnClickListener(v -> versionsBox.setVisibility(versionsBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-                buttons.addView(vers, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
-                for (Iptv.Version v : iptv) versionsBox.addView(versionRow(t, v, v == best), ui.margins(ui.px(900), WRAP, 0, 0, 0, 10));
+                // The list (and quality) it plays from. A film plays right away; a show loads that list's episodes.
+                fonte = ui.button(fonteLabel(iptv.size()), false, null);
+                fonte.setOnClickListener(v -> ChannelMenu.sources(this, t.name, t.kind.equals("tv") ? "A que você escolher fica valendo para esta série." : "A que você escolher fica valendo para este filme.",
+                        ChannelMenu.labels(iptv), iptv.indexOf(source[0]), k -> {
+                            source[0] = iptv.get(k);
+                            Iptv.get(this).pick(t.kind, t.id, source[0]);
+                            fonte.setText(fonteLabel(iptv.size()));
+                            if (t.kind.equals("tv")) loadEpisodes(t, iptv, k, false); else playMovie(t, source[0]);
+                        }));
+                buttons.addView(fonte, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
             }
         }
         for (int i = 0; i < d.stream.size() && i < 4; i++) {
@@ -197,10 +202,10 @@ public class MovieActivity extends Activity {
             if (p.pkg != null) {
                 c.setOnClickListener(v -> {
                     if (!HomeApps.open(this, HomeApps.app(p.pkg, p.name), v, 0, 0, v.getWidth(), v.getHeight()))
-                        android.widget.Toast.makeText(this, p.name + " não está instalado na TV.", android.widget.Toast.LENGTH_SHORT).show();
+                        TvUi.notice(this, p.name + " não está instalado na TV.", false);
                 });
             } else {
-                c.setOnClickListener(v -> android.widget.Toast.makeText(this, p.name + " não tem app configurado aqui.", android.widget.Toast.LENGTH_SHORT).show());
+                c.setOnClickListener(v -> TvUi.notice(this, p.name + " não tem app configurado aqui.", false));
             }
             if (first == null) first = c;
             buttons.addView(c, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
@@ -211,7 +216,6 @@ public class MovieActivity extends Activity {
         buttons.addView(mine, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
         if (first == null) first = mine;
         info.addView(buttons, ui.margins(WRAP, WRAP, 0, 28, 0, 0));
-        info.addView(versionsBox, ui.margins(WRAP, WRAP, 0, 16, 0, 0));
         if (iptv.isEmpty() && d.stream.isEmpty()) {
             info.addView(ui.text(d.rent.isEmpty() ? "Não está em nenhum streaming no Brasil agora." : "Só para alugar ou comprar: " + names(d.rent, 4), 21, Ui.medium, 0x99FFFFFF), ui.margins(WRAP, WRAP, 0, 26, 0, 0));
         } else if (d.stream.size() > 4) {
@@ -229,19 +233,9 @@ public class MovieActivity extends Activity {
 
         // A show on your list: seasons and episodes.
         if (!iptv.isEmpty() && t.kind.equals("tv")) {
-            LinearLayout box = ui.column();
-            page.addView(box, ui.margins(MATCH, WRAP, 0, 56, 0, 0));
-            box.addView(ui.text("Carregando episódios…", 22, Ui.medium, 0x99FFFFFF));
-            Iptv.Version show = iptv.get(0);
-            movies.run(() -> Iptv.get(this).episodes(show), list -> {
-                if (isFinishing()) return;
-                box.removeAllViews();
-                if (list == null || list.isEmpty()) {
-                    box.addView(ui.text("Não deu para carregar os episódios da sua lista.", 22, Ui.medium, 0x99FFFFFF));
-                    return;
-                }
-                episodes(box, t, list);
-            });
+            episodesBox = ui.column();
+            page.addView(episodesBox, ui.margins(MATCH, WRAP, 0, 56, 0, 0));
+            loadEpisodes(t, iptv, 0, true);
         }
 
         // Cast.
@@ -301,27 +295,36 @@ public class MovieActivity extends Activity {
 
     private void playMovie(Movies.Title t, Iptv.Version v) {
         PlayerActivity.play(this, Iptv.movieUrl(v), t.name, (t.year.isEmpty() ? "" : t.year + " · ") + v.label(), "movie:" + t.id,
-                Img.tmdb(t.backdrop, "w780"), "movie", t.id, null);
+                Img.tmdb(t.backdrop, "w780"), "movie", t.id, null, v.tag());
     }
 
-    private View versionRow(Movies.Title t, Iptv.Version v, boolean best) {
-        LinearLayout r = ui.column();
-        r.setFocusable(true);
-        r.setClickable(true);
-        r.setPadding(ui.px(18), ui.px(12), ui.px(18), ui.px(12));
-        GradientDrawable normal = TvUi.round(0x1FFFFFFF, 14 * ui.k), focused = TvUi.round(0xFFFFFFFF, 14 * ui.k);
-        r.setBackground(normal);
-        TextView label = ui.text(v.label() + "  ·  " + v.source.name + (best ? "   ✓ escolhida" : "") + (Iptv.plays(v.codec) ? "" : "   · esta TV não toca"), 21, Ui.semibold, 0xFFFFFFFF);
-        TextView raw = ui.line("no provedor: “" + v.raw + "”", 16, Ui.medium, 0x99FFFFFF, 1);
-        r.addView(label);
-        r.addView(raw, ui.margins(WRAP, WRAP, 0, 4, 0, 0));
-        r.setOnFocusChangeListener((x, f) -> {
-            r.setBackground(f ? focused : normal);
-            label.setTextColor(f ? 0xFF1C1C1E : 0xFFFFFFFF);
-            raw.setTextColor(f ? 0xFF6B6B70 : 0x99FFFFFF);
+    private final Iptv.Version[] source = new Iptv.Version[1];
+    private TvUi.Chip fonte;
+    private LinearLayout episodesBox;
+    private int loads;
+
+    private String fonteLabel(int count) { return "Fonte: " + source[0].source.name + "  ·  " + count + " opções"; }
+
+    /** The episodes of one list's version of the show; with `auto`, a list that doesn't answer gives way to the next. */
+    private void loadEpisodes(Movies.Title t, List<Iptv.Version> all, int at, boolean auto) {
+        final int ask = ++loads;
+        Iptv.Version v = all.get(at);
+        source[0] = v;
+        if (fonte != null) fonte.setText(fonteLabel(all.size()));
+        episodesFocus = null;
+        episodesBox.removeAllViews();
+        episodesBox.addView(ui.text("Carregando episódios de “" + v.source.name + "”…", 22, Ui.medium, 0x99FFFFFF));
+        movies.run(() -> Iptv.get(this).episodes(v), list -> {
+            if (isFinishing() || ask != loads) return;
+            if (list == null || list.isEmpty()) {
+                if (auto && at + 1 < all.size()) { loadEpisodes(t, all, at + 1, true); return; }
+                episodesBox.removeAllViews();
+                episodesBox.addView(ui.text("“" + v.source.name + "” não mandou os episódios agora." + (all.size() > 1 ? " Escolha outra em Fonte." : ""), 22, Ui.medium, 0x99FFFFFF));
+                return;
+            }
+            episodesBox.removeAllViews();
+            episodes(episodesBox, t, list);
         });
-        r.setOnClickListener(x -> playMovie(t, v));
-        return r;
     }
 
     private void episodes(LinearLayout box, Movies.Title t, List<Iptv.Episode> all) {
@@ -335,9 +338,11 @@ public class MovieActivity extends Activity {
         String prefix = "tv:" + t.id + ":";
         org.json.JSONObject last = null;
         for (org.json.JSONObject o : PlayerActivity.Resume.list(this, 50)) if (o.optString("key").startsWith(prefix)) { last = o; break; }
-        int lastId = last == null ? -1 : Integer.parseInt(last.optString("key").substring(prefix.length()));
-        int startSeason = seasons.firstKey();
-        for (Iptv.Episode e : all) if (e.id == lastId) startSeason = e.season;
+        // By season and number: the same episode has another id in each list.
+        int[] stop = last == null ? null : PlayerActivity.Resume.episode(last);
+        int found = stop == null ? -1 : Iptv.indexOf(all, stop[0], stop[1]);
+        int lastId = found < 0 ? -1 : all.get(found).id;
+        int startSeason = found < 0 ? seasons.firstKey() : all.get(found).season;
         LinearLayout tabs = ui.row();
         box.addView(section("Episódios"), ui.margins(WRAP, WRAP, 0, 0, 0, 18));
         box.addView(tabs, ui.margins(WRAP, WRAP, 0, 0, 0, 10));
@@ -367,7 +372,8 @@ public class MovieActivity extends Activity {
         for (int i = 0; i < list.size(); i++) {
             Iptv.Episode e = list.get(i);
             String key = "tv:" + t.id + ":" + e.id;
-            int at = PlayerActivity.Resume.position(this, key);
+            String saved = PlayerActivity.Resume.position(this, key) > 0 ? key : PlayerActivity.Resume.find(this, "tv:" + t.id + ":", e.season, e.number);
+            int at = PlayerActivity.Resume.position(this, saved);
             LinearLayout card = ui.column();
             FrameLayout thumb = new FrameLayout(this);
             thumb.setFocusable(true);
@@ -389,19 +395,15 @@ public class MovieActivity extends Activity {
             ring.setStroke(ui.px(5), 0xFFFFFFFF);
             thumb.setOnFocusChangeListener((v, f) -> {
                 thumb.setForeground(f ? ring : null);
-                thumb.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(140).start();
+                TvUi.grow(thumb, f, 1.06f);
             });
             // The episodes after this one play next, on their own.
-            org.json.JSONArray next = new org.json.JSONArray();
-            for (int j = i + 1; j < list.size(); j++) {
-                Iptv.Episode n = list.get(j);
-                try {
-                    next.put(new org.json.JSONObject().put("url", Iptv.episodeUrl(n)).put("title", t.name)
-                            .put("subtitle", "T" + n.season + ":E" + n.number + " · " + n.title).put("key", "tv:" + t.id + ":" + n.id));
-                } catch (Exception ignored) {}
-            }
-            thumb.setOnClickListener(v -> PlayerActivity.play(this, Iptv.episodeUrl(e), t.name, "T" + e.season + ":E" + e.number + " · " + e.title,
-                    key, e.image.isEmpty() ? Img.tmdb(t.backdrop, "w780") : e.image, "tv", t.id, next));
+            org.json.JSONArray next = Iptv.after(list, i, t.name, "tv:" + t.id + ":");
+            Iptv.Version from = source[0];
+            thumb.setOnClickListener(v -> {
+                PlayerActivity.Resume.move(this, saved, key);   // stopped on it in another list: goes on from there
+                PlayerActivity.play(this, Iptv.episodeUrl(e), t.name, e.subtitle(), key, e.image.isEmpty() ? Img.tmdb(t.backdrop, "w780") : e.image, "tv", t.id, next, from.tag());
+            });
             card.addView(thumb, TvUi.lp(ui.px(330), ui.px(186)));
             card.addView(ui.line(e.number + ". " + e.title, 20, Ui.semibold, 0xFFFFFFFF, 1), ui.margins(ui.px(330), WRAP, 0, 12, 0, 0));
             String meta = (e.seconds > 0 ? e.seconds / 60 + " min" : "") + (at > 0 ? (e.seconds > 0 ? " · " : "") + "parou em " + clock(at) : "");
@@ -461,7 +463,7 @@ public class MovieActivity extends Activity {
         ring.setStroke(ui.px(5), 0xFFFFFFFF);
         box.setOnFocusChangeListener((v, f) -> {
             photo.setForeground(f ? ring : null);
-            photo.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(140).start();
+            TvUi.grow(photo, f, 1.08f);
         });
         return box;
     }

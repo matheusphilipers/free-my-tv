@@ -12,6 +12,10 @@ public final class Tests {
 
     public static void main(String[] args) {
         redact();
+        links();
+        qr();
+        sources();
+        connecting();
         ask();
         channels();
         games();
@@ -31,6 +35,80 @@ public final class Tests {
     }
 
     // The lists' users and passwords never reach the log or an error message.
+    private static void links() {
+        String[] l = Iptv.parseLink("http://tv.exemplo.com:8080/get.php?username=joao&password=s3nh4&type=m3u_plus&output=ts");
+        check(l != null && l[0].equals("http://tv.exemplo.com:8080") && l[1].equals("joao") && l[2].equals("s3nh4"), "M3U link parts");
+        l = Iptv.parseLink("  tv.exemplo.com:80/player_api.php?password=a%40b&username=ana ");
+        check(l != null && l[0].equals("tv.exemplo.com:80") && l[1].equals("ana") && l[2].equals("a@b"), "player_api link, any order");
+        check(Iptv.parseLink("http://tv.exemplo.com:8080") == null, "a bare server isn't a link");
+        check(Iptv.parseLink("http://x.com/get.php?username=&password=p") == null, "empty user isn't a link");
+    }
+
+    // The same show in two lists: another file number for the same episode.
+    private static void sources() {
+        java.util.List<Iptv.Version> l = new java.util.ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            Iptv.Version v = new Iptv.Version();
+            v.source = new Iptv.Source();
+            v.source.id = i;
+            v.source.name = "Lista " + i;
+            v.id = 100 * i;
+            l.add(v);
+        }
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "3:300").get(0).tag(), "3:300", "the chosen source comes first");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "3:300").get(1).tag(), "1:100", "the others keep their order");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "9:900").get(0).tag(), "1:100", "a removed list isn't chosen");
+        same(Iptv.pickedFirst(new java.util.ArrayList<>(l), null).get(0).tag(), "1:100", "nothing chosen");
+        for (Iptv.Version v : l) { v.kind = "tv"; v.title = "dark"; }
+        check(Iptv.sameTitle(l.get(0), l.get(1)), "same name, no year");
+        l.get(0).year = "2017"; l.get(1).year = "1990";
+        check(!Iptv.sameTitle(l.get(0), l.get(1)) && Iptv.sameTitle(l.get(0), l.get(2)), "the year tells them apart when both have it");
+        l.get(0).tmdb = 5; l.get(1).tmdb = 5; l.get(2).tmdb = 6;
+        check(Iptv.sameTitle(l.get(0), l.get(1)) && !Iptv.sameTitle(l.get(0), l.get(2)), "the lists' TMDB number wins");
+        same(Iptv.keyOf(l.get(0)), "iptv:1:s100:", "a show's key");
+        l.get(0).kind = "movie";
+        same(Iptv.keyOf(l.get(0)), "iptv:1:100", "a film's key");
+        l.get(0).quality = "Full HD";
+        same(l.get(0).sourceLabel(), "Lista 1 · Full HD", "source label");
+        same(l.get(1).sourceLabel(), "Lista 2", "source label without tags");
+        java.util.List<Iptv.Episode> eps = new java.util.ArrayList<>();
+        for (int n = 1; n <= 4; n++) {
+            Iptv.Episode e = new Iptv.Episode();
+            e.source = l.get(0).source;
+            e.id = 7000 + n;
+            e.season = n > 2 ? 2 : 1;
+            e.number = n > 2 ? n - 2 : n;
+            e.title = "Ep";
+            eps.add(e);
+        }
+        check(Iptv.indexOf(eps, 2, 1) == 2 && Iptv.indexOf(eps, 3, 1) == -1 && Iptv.indexOf(null, 1, 1) == -1, "episode found by season and number");
+        same(eps.get(2).subtitle(), "T2:E1 · Ep", "episode subtitle");
+        int[] n = PlayerActivity.Resume.numbers("T12:E34 · Nome");
+        check(n != null && n[0] == 12 && n[1] == 34 && PlayerActivity.Resume.numbers("2008 · Full HD") == null, "episode numbers read back");
+    }
+
+    private static void connecting() {
+        same(Iptv.otherScheme("https://x.com:8080"), "http://x.com:8080", "https to http");
+        same(Iptv.otherScheme("HTTP://x.com"), "https://x.com", "http to https");
+        same(Iptv.otherScheme("x.com"), null, "no scheme");
+        check(Iptv.noAnswer(new java.net.ConnectException("refused")), "closed port: try the other");
+        check(Iptv.noAnswer(new javax.net.ssl.SSLException("Unable to parse TLS packet header")), "plain http behind https://: try the other");
+        javax.net.ssl.SSLHandshakeException bad = new javax.net.ssl.SSLHandshakeException("x");
+        bad.initCause(new java.security.cert.CertificateException("expired"));
+        check(!Iptv.noAnswer(bad), "a bad certificate isn't skipped");
+        check(!Iptv.noAnswer(new Iptv.Refused(403)), "an answer from the server is final");
+        check(Iptv.refusal(503).contains("503") && Iptv.refusal(401).contains("senha"), "refusal messages");
+    }
+
+    private static void qr() {
+        boolean[][] m = Qr.encode("http://192.168.1.6:8686/?c=4821");
+        StringBuilder rows = new StringBuilder();
+        for (boolean[] r : m) for (boolean b : r) rows.append(b ? '1' : '0');
+        // The same address through the qrcode library (version 3, M, mask 2), checked with two decoders.
+        check(rows.toString().hashCode() == -1100239183, "QR code matches the reference");
+        check(Qr.encode("http://192.168.100.100:65535/?c=1234/12345678") == null, "too long for the QR code");
+    }
+
     private static void redact() {
         String live = AppLog.redact("player: http://server.example:8080/live/joao/s3nh4/1234.ts failed");
         check(!live.contains("joao") && !live.contains("s3nh4") && live.contains("/live/***/***/1234.ts"), "live address hidden: " + live);
@@ -161,6 +239,26 @@ public final class Tests {
 
     // Titles found by name across lists: the decorations come off.
     private static void names() {
+        Iptv.Version film = new Iptv.Version();
+        film.year = "2022";
+        for (String raw : new String[] {"Batman (2022) [4K]", "Batman - 2022", "BR | Batman (2022) DUBLADO"}) {
+            film.raw = raw;
+            same(Iptv.name(film), "Batman", "the name without the year: " + raw);
+        }
+        film.raw = "2012 (2009)";
+        film.year = "2009";
+        same(Iptv.name(film), "2012", "a title that is a year stays");
+        for (String c : new String[] {"XXX", "Filmes +18", "ADULTOS [18+]", "⭐ Adulto"}) same(Iptv.adultCategory(c), true, "hidden: " + c);
+        for (String c : new String[] {"Ação", "Top 180", "Lançamentos 2018", "Jovem Adultério"}) same(Iptv.adultCategory(c), false, "shown: " + c);
+        java.util.List<Iptv.Version> out = new java.util.ArrayList<>();
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < 4; i++) {
+            Iptv.Version v = new Iptv.Version();
+            v.title = i == 2 ? "outro" : "mesmo";
+            v.score = i;
+            Iptv.once(out, seen, v);
+        }
+        same(out.size() + ":" + out.get(0).score + ":" + out.get(1).title, "2:3:outro", "each title once, in its place, the best copy");
         same(Iptv.normalize("Batman: O Cavaleiro das Trevas (2008) [4K]"), "batman o cavaleiro das trevas", "movie name");
         same(Iptv.normalize("Duna - Parte Dois DUBLADO FHD"), "duna parte dois", "tags out");
         same(Iptv.categoryLabel("✨ •NETFLIX"), "NETFLIX", "category label");

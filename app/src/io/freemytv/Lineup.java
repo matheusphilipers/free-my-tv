@@ -228,8 +228,8 @@ final class Lineup {
     /** Never stops you from going in (the provider may open the channel early, or late): it only says when it starts or ended. */
     static boolean notNow(android.content.Context c, Channel ch) {
         int st = ch.state(System.currentTimeMillis());
-        if (st == PRE) android.widget.Toast.makeText(c, "Começa às " + ch.time() + ". Se o canal ainda não abriu, tente perto da hora.", android.widget.Toast.LENGTH_LONG).show();
-        else if (st == ENDED) android.widget.Toast.makeText(c, "Esse evento já terminou (começou às " + ch.time() + ").", android.widget.Toast.LENGTH_SHORT).show();
+        if (st == PRE) TvUi.notice(c, "Começa às " + ch.time() + ". Se o canal ainda não abriu, tente perto da hora.", true);
+        else if (st == ENDED) TvUi.notice(c, "Esse evento já terminou (começou às " + ch.time() + ").", false);
         return false;
     }
 

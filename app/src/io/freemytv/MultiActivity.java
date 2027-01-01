@@ -62,7 +62,7 @@ public class MultiActivity extends Activity {
         final List<Iptv.Version> tried = new ArrayList<>();
 
         Tile() {
-            box.setBackgroundColor(0xFF0B0D12);
+            box.setBackgroundColor(TvUi.NIGHT);
             box.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
             status = ui.text("", 22, Ui.medium, 0xCCFFFFFF);
             status.setGravity(Gravity.CENTER);

@@ -27,7 +27,9 @@ final class TvUi {
     final Context c;
     final float k;
     final boolean dark;
-    final int bg, ink, dim, faint, panel, panelLine, chip, chipOn, chipOnText;
+    final int bg, ink, dim, faint, panel, panelLine, chip, chipOn, chipOnText, strong, focus, focusText;
+    /** The dark background of every screen (the home screen's, under the film picture). */
+    static final int NIGHT = 0xFF0B0E14;
     static final int ACCENT = 0xFFFFB340, GOOD = 0xFF21D07A;
 
     TvUi(Context c) {
@@ -39,15 +41,20 @@ final class TvUi {
         this.c = c;
         k = c.getResources().getDisplayMetrics().widthPixels / 1920f;
         this.dark = dark;
-        bg = dark ? 0xFF0E1015 : 0xFFE9EBEF;
+        bg = dark ? NIGHT : 0xFFE9EBEF;
         ink = dark ? 0xFFF5F5F7 : 0xFF1C1C1E;
         dim = dark ? 0xB3FFFFFF : 0xFF6B6B70;
         faint = dark ? 0x80FFFFFF : 0xFF8E8E93;
         panel = dark ? 0x14FFFFFF : 0x9EFFFFFF;
         panelLine = dark ? 0x1AFFFFFF : 0xCCFFFFFF;
         chip = dark ? 0x1AFFFFFF : 0x0F000000;
-        chipOn = dark ? 0xFFF5F5F7 : 0xFF111111;
-        chipOnText = dark ? 0xFF111111 : 0xFFFFFFFF;
+        // Three looks that can't be mistaken for each other: what's chosen is amber, a main button is a stronger gray,
+        // and only what the remote is on is solid.
+        chipOn = dark ? 0x38FFB340 : 0x40FFB340;
+        chipOnText = dark ? 0xFFFFC56B : 0xFF7A4A00;
+        strong = dark ? 0x40FFFFFF : 0x24000000;
+        focus = dark ? 0xFFFFFFFF : 0xFF1C1C1E;
+        focusText = dark ? 0xFF111111 : 0xFFFFFFFF;
     }
 
     int px(float v) { return Math.round(v * k); }
@@ -109,14 +116,48 @@ final class TvUi {
         return p;
     }
 
+    // MARK: - Notices
+
+    /** A short notice at the bottom, drawn like the pill (Android's own gray toast looks like another app's). */
+    static void notice(Context c, String text, boolean longer) {
+        float k = c.getResources().getDisplayMetrics().widthPixels / 1920f;
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * k);
+        t.setTypeface(Ui.semibold);
+        t.setTextColor(0xFFF5F5F7);
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxWidth(Math.round(1100 * k));
+        t.setPadding(Math.round(34 * k), Math.round(22 * k), Math.round(34 * k), Math.round(22 * k));
+        GradientDrawable g = round(0xF2262A33, 34 * k);
+        g.setStroke(Math.max(1, Math.round(1.5f * k)), 0x33FFFFFF);
+        t.setBackground(g);
+        android.widget.Toast toast = new android.widget.Toast(c.getApplicationContext());
+        toast.setView(t);
+        toast.setDuration(longer ? android.widget.Toast.LENGTH_LONG : android.widget.Toast.LENGTH_SHORT);
+        toast.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, Math.round(64 * k));
+        toast.show();
+    }
+
     // MARK: - Chips and buttons
 
-    /** A pill: `on` = selected (dark fill). Focused: white, a bit bigger. */
+    /** What the remote is on grows a little; in light mode it only changes color (growing text is slow on a weak GPU). */
+    static void grow(View v, boolean on, float by) {
+        v.setTranslationZ(on ? 1 : 0);   // above its neighbours while it's bigger
+        if (Lite.on()) return;
+        v.animate().scaleX(on ? by : 1f).scaleY(on ? by : 1f).setDuration(130).start();
+    }
+
+    /** A pill: `on` = chosen (amber), `primary` = a main button. Focused: solid, a bit bigger. */
     final class Chip extends TextView {
         boolean on;
         private final float size;
         /** A tab of the light mode's pill: no fill at rest (the pill is the glass), bold when selected. */
         boolean tab;
+        /** A main button: it stands out at rest, without looking chosen. */
+        boolean primary;
+        private final GradientDrawable fill = new GradientDrawable();
 
         Chip(String label, float size, boolean on) {
             super(c);
@@ -167,23 +208,12 @@ final class TvUi {
 
         void paint() {
             boolean f = isFocused();
-            if (tab) {
-                int fillColor = f ? 0xFFFFFFFF : on ? (dark ? 0x38FFFFFF : 0x14000000) : 0;   // selected: a soft fill, apart from the focus
-                setBackground(fillColor != 0 ? round(fillColor, getHeight() > 0 ? getHeight() / 2f : size * 1.15f * k) : null);
-                setTypeface(on ? Ui.semibold : Ui.medium);
-                setTextColor(f ? 0xFF1D1D1F : on ? ink : dim);
-                setTranslationZ(f ? 1 : 0);
-                animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(120).start();
-                return;
-            }
-            int fill = f ? 0xFFFFFFFF : on ? chipOn : chip;
-            int text = f ? 0xFF111111 : on ? chipOnText : ink;
-            GradientDrawable d = round(fill, size * 0.6f * k);
-            if (f && on) d.setStroke(px(3), ACCENT);
-            setBackground(d);
-            setTextColor(text);
-            setTranslationZ(f ? 1 : 0);   // above its neighbours while it's bigger (no shadow: they flicker on this GPU)
-            animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(120).start();
+            fill.setCornerRadius(tab ? 999 : size * 0.6f * k);
+            fill.setColor(tab ? (f ? 0xFFFFFFFF : on ? (dark ? 0x38FFFFFF : 0x14000000) : 0) : f ? focus : on ? chipOn : primary ? strong : chip);
+            if (getBackground() != fill) setBackground(fill);
+            if (tab) setTypeface(on ? Ui.semibold : Ui.medium);
+            setTextColor(tab ? (f ? 0xFF1D1D1F : on ? ink : dim) : f ? focusText : on ? chipOnText : ink);
+            grow(this, f, tab ? 1.05f : 1.06f);
         }
     }
 
@@ -221,8 +251,7 @@ final class TvUi {
         v.setOnClickListener(x -> { if (click != null) click.run(); });
         v.setOnFocusChangeListener((x, f) -> {
             x.invalidate();
-            x.setTranslationZ(f ? 1 : 0);
-            x.animate().scaleX(f ? 1.1f : 1f).scaleY(f ? 1.1f : 1f).setDuration(120).start();
+            grow(x, f, 1.1f);
         });
         v.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return v;
@@ -249,7 +278,9 @@ final class TvUi {
     }
 
     Chip button(String label, boolean primary, Runnable click) {
-        Chip b = new Chip(label, 23, primary);
+        Chip b = new Chip(label, 23, false);
+        b.primary = primary;
+        b.paint();
         if (click != null) b.setOnClickListener(v -> click.run());
         return b;
     }
@@ -325,8 +356,7 @@ final class TvUi {
             // No shadows: on the TV box's GPU, dozens of them redrawn while scrolling made the posters flicker.
             setOnFocusChangeListener((v, f) -> {
                 setForeground(f ? ring : null);
-                setTranslationZ(f ? 1 : 0);   // above its neighbours while it's bigger
-                animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(140).start();
+                grow(this, f, 1.08f);
             });
             if (withProvider) loadProvider();
         }

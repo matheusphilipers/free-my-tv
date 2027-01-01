@@ -770,7 +770,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
 
     @Override public void doFrame(long frameTimeNanos) {
         if (!running) return;
-        float dt = lastNanos == 0 ? 1 / 60f : Math.min(0.05f, (frameTimeNanos - lastNanos) / 1e9f);
+        float dt = lastNanos == 0 ? 1 / 60f : Math.min(0.12f, (frameTimeNanos - lastNanos) / 1e9f);
         lastNanos = frameTimeNanos;
         long up = SystemClock.uptimeMillis();
 
@@ -3805,9 +3805,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private boolean moveLight(int dx, int dy) {
         if (zone == Z_NAV) return moveNav(dx, dy);
         if (zone == Z_TOP && dx < 0 && topIndex == 3 && navOn()) {
-            zone = Z_NAV;   // back along the row into the pill
+            zone = Z_NAV;   // back along the row into the pill (OK opens the tab: passing by must not)
             navIndex = navCount - 1;
-            handler.postDelayed(openNav, 250);
             retarget(false);
             click.move();
             return true;
@@ -3883,9 +3882,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
                 zone = Z_TOP;   // on along the row to the corner buttons
                 topIndex = 3;
             } else {
+                // Only OK opens a tab: opening on focus took the person to Filmes on the way to the round buttons.
                 navIndex = next;
-                // Like the Apple TV tabs, focusing one opens it; a short wait lets you pass over the tabs.
-                if (navIndex > 0) handler.postDelayed(openNav, 250);
             }
         } else if (dy > 0) {
             if (cinema()) {
@@ -4052,7 +4050,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private void drawCinemaSky(Canvas c) {
         fill.setColorFilter(null);
         fill.setShader(null);
-        fill.setColor(0xFF0B0E14);
+        fill.setColor(TvUi.NIGHT);
         c.drawRect(screen, fill);
         float e = cineFadeAt == 0 ? 1 : fadeEase(cineFadeAt, SystemClock.uptimeMillis());
         if (cineFrom != null && e < 1) drawCover(c, cineFrom, 1);
@@ -4067,7 +4065,7 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         // Drawer open: the picture fades to the drawer's light (by day) or dark (at night) background.
         float d = Ui.clamp(drawer.value);
         if (d > 0.002f) {
-            fill.setColor(Ui.alpha(blend(0xFFEDEDF0, 0xFF0B0B0D, night), 0.94f * d));
+            fill.setColor(Ui.alpha(blend(0xFFEDEDF0, TvUi.NIGHT, night), 0.94f * d));
             c.drawRect(screen, fill);
         }
     }

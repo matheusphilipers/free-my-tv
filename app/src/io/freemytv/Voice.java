@@ -86,7 +86,7 @@ final class Voice {
     static void listen(Activity a, Heard done) {
         if (current != null) { current.stop(); return; }   // the mic button again: stop
         if (!SpeechRecognizer.isRecognitionAvailable(a)) {
-            android.widget.Toast.makeText(a, "Esta TV não tem reconhecimento de voz disponível.", android.widget.Toast.LENGTH_LONG).show();
+            TvUi.notice(a, "Esta TV não tem reconhecimento de voz disponível.", true);
             return;
         }
         if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -104,7 +104,7 @@ final class Voice {
         Heard h = waiting;
         waiting = null;
         if (h != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) listen(a, h);
-        else android.widget.Toast.makeText(a, "Sem permissão para o microfone, a busca por voz não funciona.", android.widget.Toast.LENGTH_LONG).show();
+        else TvUi.notice(a, "Sem permissão para o microfone, a busca por voz não funciona.", true);
     }
 
     /** Call from the activity's onPause: a recognizer must not outlive its screen. */

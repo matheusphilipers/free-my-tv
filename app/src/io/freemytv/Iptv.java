@@ -57,6 +57,14 @@ final class Iptv {
         long at, liveAt;   // when the whole catalog / the live channels (and today's games) were last downloaded
         int movies, shows, channels;
         volatile boolean loading;
+        /** What's being downloaded now: "filmes: 12500" ("" when nothing). */
+        volatile String progress = "";
+
+        /** The list's line in Ajustes while its catalog is on the way, or null. */
+        String busy() {
+            if (loading) return progress.isEmpty() ? "Baixando o catálogo…" : "Baixando " + progress + "…";
+            return at == 0 && error.isEmpty() ? "Conectada. O catálogo começa a baixar em instantes…" : null;
+        }
 
         JSONObject json() throws Exception {
             return new JSONObject().put("id", id).put("name", name).put("server", server).put("user", user).put("pass", pass)
@@ -90,6 +98,16 @@ final class Iptv {
         String title = "", year = "";
         String quality = "", codec = "", audio = "";
         int score;          // higher plays first
+        int added;          // when the provider put it there or changed it (minutes since 1970; 0: not said)
+
+        /** Which list and which item of it: stays the same while the list is there. */
+        String tag() { return source.id + ":" + id; }
+
+        /** "Casa · Full HD · Dublado", for choosing the source. */
+        String sourceLabel() {
+            String l = label();
+            return source.name + (l.equals("Versão padrão") ? "" : " · " + l) + (plays(codec) ? "" : " · esta TV não toca");
+        }
 
         /** "4K · H.265 · Dublado" */
         String label() {
@@ -104,6 +122,13 @@ final class Iptv {
         int id, season, number;
         String title = "", ext = "mp4", image = "", plot = "";
         int seconds;
+
+        /** "T2:E5 · Name" (the player reads the numbers from it). */
+        String subtitle() {
+            String t = title.trim();
+            boolean plain = t.isEmpty() || t.matches("(?i)(epis[oó]dio|episode|ep\\.?)\\s*0*" + number);   // "Episódio 2" says nothing new
+            return "T" + season + ":E" + number + (plain ? "" : " · " + t);
+        }
     }
 
     /** What's on a channel: title, start and end (epoch ms). */
@@ -223,11 +248,12 @@ final class Iptv {
         List<Version> out = new ArrayList<>();
         if (q.isEmpty()) return out;
         Map<String, Version> seen = new HashMap<>();
+        boolean adult = adult();
         List<Map<String, List<Version>>> all;
         synchronized (this) { all = new ArrayList<>(categories.values()); }
         for (Map<String, List<Version>> cats : all) {
             for (Map.Entry<String, List<Version>> e : cats.entrySet()) {
-                if (e.getKey().startsWith("live|")) continue;
+                if (e.getKey().startsWith("live|") || !adult && adultCategory(e.getKey().substring(e.getKey().indexOf('|') + 1))) continue;
                 for (Version v : e.getValue()) {
                     if (!(" " + v.title + " ").contains(" " + q) ) continue;
                     String key = v.kind + (v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year);
@@ -348,7 +374,7 @@ final class Iptv {
         for (Map<String, List<Version>> cats : all)
             for (Map.Entry<String, List<Version>> e : cats.entrySet())
                 if (e.getKey().startsWith("live|"))
-                    for (Version v : e.getValue()) if (normalize(v.raw).contains(q) && !out.contains(v)) out.add(v);
+                    for (Version v : e.getValue()) if (normalize(v.raw).contains(q) && !out.contains(v) && (adult() || !adultCategory(v.category))) out.add(v);
         return out;
     }
 
@@ -386,19 +412,33 @@ final class Iptv {
 
     /** Checks the account, saves it as a new list and downloads its catalog. done(null) on success, else the error to show. */
     void add(String name, String server, String user, String pass, Movies.Callback<String> done) {
-        String srv = server.trim();
-        if (!srv.isEmpty() && !srv.startsWith("http")) srv = "http://" + srv;
+        String[] link = parseLink(server);
+        if (link != null) {   // the whole M3U link the provider sent: server, user and password come from it
+            server = link[0];
+            if (user.trim().isEmpty()) user = link[1];
+            if (pass.trim().isEmpty()) pass = link[2];
+        }
+        String srv = server.trim().replace(" ", "");
+        if (!srv.isEmpty() && !srv.toLowerCase(Locale.ROOT).startsWith("http")) srv = "http://" + srv;
+        srv = srv.replaceFirst("(?i)/(player_api|get|xmltv|panel_api)\\.php.*$", "");
         while (srv.endsWith("/")) srv = srv.substring(0, srv.length() - 1);
         Source s = new Source();
         s.server = srv;
         s.user = user.trim();
-        s.pass = pass;
+        s.pass = pass.trim();   // a space the TV keyboard left at the end isn't part of the password
         s.name = name.trim();
-        io.execute(() -> {
+        // On its own thread, not in the downloads' queue: another list's catalog may be on its way for minutes. And it
+        // answers as soon as the provider accepts the account: the catalog comes after, with its progress on the card.
+        Thread t = new Thread(() -> {
             String err = null;
             try {
-                if (s.server.isEmpty() || s.user.isEmpty()) throw new IOException("Preencha o servidor e o usuário.");
-                login(s);
+                if (s.server.isEmpty()) throw new IOException("Coloque o servidor ou o link M3U da lista.");
+                if (s.user.isEmpty() || s.pass.isEmpty()) throw new IOException("Faltou o usuário ou a senha (ou cole o link M3U completo).");
+                synchronized (this) {
+                    for (Source x : sources)
+                        if (x.server.equalsIgnoreCase(s.server) && x.user.equals(s.user)) throw new IOException("Essa lista já está adicionada (" + x.name + ").");
+                }
+                connect(s);
                 synchronized (this) {
                     int id = 1;
                     for (Source x : sources) id = Math.max(id, x.id + 1);
@@ -408,13 +448,17 @@ final class Iptv {
                 }
                 save();
                 changed();
-                refreshIndex(s);
             } catch (Exception e) {
                 err = message(e);
+                AppLog.w("iptv: list not added: " + e.getClass().getSimpleName() + ", " + e.getMessage());
             }
             String result = err;
-            main.post(() -> done.done(result));
-        });
+            main.post(() -> {
+                done.done(result);
+                if (result == null) refresh(false);   // a list with no catalog yet: downloads it
+            });
+        }, "iptv-add");
+        t.start();
     }
 
     /**
@@ -462,34 +506,37 @@ final class Iptv {
      * are, also every 3 hours (a light download: only the channels). `force` (the Atualizar button): everything now.
      * A list whose download failed is tried again after half an hour, not on every screen opened.
      */
-    void refresh(boolean force) {
+    void refresh(boolean force) { for (Source s : sources()) refresh(s, force); }
+
+    /** One list now, whatever its age. */
+    void refresh(Source s) { refresh(s, true); }
+
+    private void refresh(Source s, boolean force) {
         long now = System.currentTimeMillis();
-        for (Source s : sources()) {
-            if (s.loading || queued.contains(s.id)) continue;
-            // The index file, not the one in memory: right after the TV starts it's still being read.
-            boolean have = new File(context.getFilesDir(), "iptv-" + s.id + ".tsv").isFile();
-            boolean full = force || !have || !sameDay(s.at, now) || now - s.at > DAY;
-            boolean live = !full && (!sameDay(s.liveAt, now) || now - s.liveAt > LIVE_EVERY);
-            if (!full && !live) continue;
-            Long last = tried.get(s.id);
-            if (!force && last != null && now - last < RETRY) continue;
-            queued.add(s.id);
-            tried.put(s.id, now);
-            AppLog.w("iptv " + s.name + ": " + (full ? "downloading the catalog" : "downloading the live channels"));
-            io.execute(() -> {
-                try {
-                    login(s);
-                    if (full) refreshIndex(s); else refreshLive(s);
-                    tried.remove(s.id);
-                } catch (Exception e) {
-                    s.error = message(e);
-                    AppLog.w("iptv " + s.name + ": " + e.getMessage());
-                    changed();
-                } finally {
-                    queued.remove(s.id);
-                }
-            });
-        }
+        if (s.loading || queued.contains(s.id)) return;
+        // The index file, not the one in memory: right after the TV starts it's still being read.
+        boolean have = new File(context.getFilesDir(), "iptv-" + s.id + ".tsv").isFile();
+        boolean full = force || !have || !sameDay(s.at, now) || now - s.at > DAY;
+        boolean live = !full && (!sameDay(s.liveAt, now) || now - s.liveAt > LIVE_EVERY);
+        if (!full && !live) return;
+        Long last = tried.get(s.id);
+        if (!force && last != null && now - last < RETRY) return;
+        queued.add(s.id);
+        tried.put(s.id, now);
+        AppLog.w("iptv " + s.name + ": " + (full ? "downloading the catalog" : "downloading the live channels"));
+        io.execute(() -> {
+            try {
+                login(s);
+                if (full) refreshIndex(s); else refreshLive(s);
+                tried.remove(s.id);
+            } catch (Exception e) {
+                s.error = message(e);
+                AppLog.w("iptv " + s.name + ": " + e.getMessage());
+                changed();
+            } finally {
+                queued.remove(s.id);
+            }
+        });
     }
 
     private static boolean sameDay(long a, long b) {
@@ -517,7 +564,7 @@ final class Iptv {
                     while ((line = in.readLine()) != null) if (!line.startsWith("live\t")) { out.write(line); out.write('\n'); }
                 }
                 // …and the channels as they are now.
-                channels = list(api(s, "get_live_streams"), "live", liveCats, out);
+                channels = list(s, api(s, "get_live_streams"), "live", liveCats, out);
             }
             if (channels == 0) throw new IOException("A lista não mandou canais agora.");
             if (!tmp.renameTo(index)) throw new IOException("index");
@@ -525,11 +572,13 @@ final class Iptv {
             s.channels = channels;
             s.liveAt = System.currentTimeMillis();
             save();
+            s.progress = "";
             loadIndex(s);
             Lineup.get(context);
         } finally {
             tmp.delete();
             s.loading = false;
+            s.progress = "";
             changed();
         }
     }
@@ -537,16 +586,98 @@ final class Iptv {
     private static String message(Exception e) {
         String m = AppLog.redact(e.getMessage());
         if (e instanceof java.net.UnknownHostException) return "Servidor não encontrado. Confira o endereço.";
-        if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException) return "O servidor não respondeu. Tente de novo.";
+        if (e instanceof java.net.SocketTimeoutException) return "O servidor não respondeu a tempo. Pode estar fora do ar: tente de novo daqui a pouco.";
+        if (e instanceof java.net.ConnectException) return "Nada atende nesse endereço e porta. Confira a porta (o número depois dos dois pontos) ou se o provedor mudou de endereço.";
+        if (e instanceof javax.net.ssl.SSLException) return "O servidor não completou a conexão segura (certificado inválido ou vencido). Se o provedor passou o endereço com http://, use ele.";
+        if (e instanceof java.net.SocketException) return "O servidor cortou a conexão. Tente de novo; se continuar, o provedor pode ter mudado de endereço.";
         return m == null || m.isEmpty() ? "Não deu para conectar." : m;
     }
 
+    /**
+     * The parts of an Xtream link ("http://server:8080/get.php?username=U&password=P&type=m3u_plus", or player_api.php):
+     * {server, user, password}, or null when it isn't one.
+     */
+    static String[] parseLink(String text) {
+        if (text == null) return null;
+        String t = text.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)^([^?#\\s]+?)/*(?:/[^/?#]*\\.php)?\\?(.*)$").matcher(t);
+        if (!m.find()) return null;
+        String user = null, pass = null;
+        for (String part : m.group(2).split("&")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            String k = part.substring(0, eq).toLowerCase(Locale.ROOT), v = part.substring(eq + 1);
+            try { v = java.net.URLDecoder.decode(v, "UTF-8"); } catch (Exception ignored) {}
+            if (k.equals("username")) user = v.trim();
+            else if (k.equals("password")) pass = v.trim();
+        }
+        if (user == null || pass == null || user.isEmpty() || pass.isEmpty()) return null;
+        return new String[] {m.group(1), user, pass};
+    }
+
+    /**
+     * The first login of a list. "https://" typed for a server that only speaks http (or the other way round) is a common
+     * slip, so when nothing answers there the other one is tried. Not when the server's certificate is the problem:
+     * then the person decides.
+     */
+    private static void connect(Source s) throws Exception {
+        try {
+            login(s);
+        } catch (IOException e) {
+            String other = otherScheme(s.server);
+            if (other == null || !noAnswer(e)) throw e;
+            String typed = s.server;
+            s.server = other;
+            try {
+                login(s);
+                AppLog.w("iptv: connected by " + (other.startsWith("https") ? "https" : "http") + " instead");
+            } catch (Exception again) {
+                s.server = typed;
+                throw again instanceof IOException && noAnswer((IOException) again) ? e : again;
+            }
+        }
+    }
+
+    /** Nobody speaking this protocol at that address (not an answer the server gave, nor a bad certificate). */
+    static boolean noAnswer(IOException e) {
+        if (e instanceof javax.net.ssl.SSLException) {
+            for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof java.security.cert.CertificateException) return false;
+            return !(e instanceof javax.net.ssl.SSLPeerUnverifiedException);
+        }
+        return e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException || e instanceof java.io.EOFException;
+    }
+
+    /** "https://x:8080" → "http://x:8080" and back; null without a scheme. */
+    static String otherScheme(String server) {
+        String l = server.toLowerCase(Locale.ROOT);
+        if (l.startsWith("https://")) return "http://" + server.substring(8);
+        if (l.startsWith("http://")) return "https://" + server.substring(7);
+        return null;
+    }
+
     private static void login(Source s) throws Exception {
-        JSONObject o = new JSONObject(text(api(s, null)));
+        String body = text(api(s, null));
+        URL to = landed.get();
+        if (to != null && to.getPath().endsWith("/player_api.php")) {
+            String path = to.getPath();
+            String origin = to.getProtocol() + "://" + to.getAuthority() + path.substring(0, path.length() - "/player_api.php".length());
+            if (!s.server.equalsIgnoreCase(origin)) {
+                AppLog.w("iptv: server moved to " + origin);
+                s.server = origin;
+            }
+        }
+        JSONObject o;
+        try {
+            o = new JSONObject(body.trim());
+        } catch (org.json.JSONException e) {
+            // A web page instead of the account: the address isn't the provider's Xtream server.
+            throw new IOException("Esse endereço não respondeu como uma lista IPTV (Xtream). Confira o servidor e a porta (ex.: http://exemplo.com:8080).");
+        }
         JSONObject u = o.optJSONObject("user_info");
-        if (u == null) throw new IOException("Usuário ou senha não aceitos.");
+        if (u == null) throw new IOException("O provedor não aceitou o usuário ou a senha.");
         String status = u.optString("status");
-        if (!"active".equalsIgnoreCase(status)) throw new IOException(status.isEmpty() ? "Usuário ou senha não aceitos." : "Conta " + status + ".");
+        if (!"active".equalsIgnoreCase(status)) throw new IOException(status.isEmpty() ? "O provedor não aceitou o usuário ou a senha." : "expired".equalsIgnoreCase(status) ? "Essa assinatura venceu: fale com o provedor."
+                : "banned".equalsIgnoreCase(status) || "disabled".equalsIgnoreCase(status) ? "O provedor desativou essa conta." : "Conta " + status + ".");
         s.maxConnections = u.optInt("max_connections");
         s.activeConnections = u.optInt("active_cons");
         long exp = u.optLong("exp_date", 0);
@@ -595,10 +726,10 @@ final class Iptv {
             File tmp = new File(context.getFilesDir(), "iptv-" + s.id + ".tmp");
             int movies, shows, channels = 0;
             try (BufferedWriter out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8))) {
-                movies = list(api(s, "get_vod_streams"), "movie", vodCats, out);
-                shows = list(api(s, "get_series"), "tv", seriesCats, out);
+                movies = list(s, api(s, "get_vod_streams"), "movie", vodCats, out);
+                shows = list(s, api(s, "get_series"), "tv", seriesCats, out);
                 try {
-                    channels = list(api(s, "get_live_streams"), "live", liveCats, out);
+                    channels = list(s, api(s, "get_live_streams"), "live", liveCats, out);
                 } catch (Exception e) {
                     AppLog.w("iptv live: " + e.getMessage());
                 }
@@ -613,10 +744,12 @@ final class Iptv {
             s.channels = channels;
             s.at = s.liveAt = System.currentTimeMillis();
             save();
+            s.progress = "";
             loadIndex(s);
             Lineup.get(context);
         } finally {
             s.loading = false;
+            s.progress = "";
             changed();
         }
     }
@@ -638,7 +771,9 @@ final class Iptv {
     }
 
     /** Streams a (big) list to the index file, one line per item: kind, id, ext, tmdb, category, name, image, EPG id. */
-    private static int list(String url, String kind, Map<String, String> cats, BufferedWriter out) throws IOException {
+    private static int list(Source s, String url, String kind, Map<String, String> cats, BufferedWriter out) throws IOException {
+        String what = kind.equals("movie") ? "filmes" : kind.equals("tv") ? "séries" : "canais";
+        s.progress = what;
         HttpURLConnection c = open(url, 60000);
         int n = 0;
         try (JsonReader r = new JsonReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
@@ -647,6 +782,7 @@ final class Iptv {
             while (r.hasNext()) {
                 String name = "", ext = "mp4", cat = "", tmdb = "", icon = "", epg = "";
                 int id = 0;
+                long added = 0;
                 r.beginObject();
                 while (r.hasNext()) {
                     String key = r.nextName();
@@ -659,6 +795,7 @@ final class Iptv {
                         case "tmdb": case "tmdb_id": tmdb = str(r); break;
                         case "stream_icon": case "cover": icon = str(r); break;
                         case "epg_channel_id": epg = str(r); break;
+                        case "added": case "last_modified": added = Math.max(added, (long) num(r)); break;
                         default: r.skipValue();
                     }
                 }
@@ -667,9 +804,9 @@ final class Iptv {
                 if (kind.equals("live")) ext = "m3u8";
                 String category = cats.containsKey(cat) ? cats.get(cat) : "";
                 out.write(kind + "\t" + id + "\t" + clean(ext) + "\t" + digits(tmdb) + "\t" + clean(category) + "\t" + clean(name) + "\t" + clean(icon) + "\t" + clean(epg));
-                if (!kind.equals("live")) out.write(parsed(clean(name), clean(category)));
+                if (!kind.equals("live")) out.write(parsed(clean(name), clean(category)) + "\t" + added / 60);
                 out.write("\n");
-                n++;
+                if (++n % 250 == 0) s.progress = what + ": " + n;
             }
             r.endArray();
         } finally {
@@ -735,6 +872,7 @@ final class Iptv {
                     v.quality = p[10];
                     v.codec = p[11];
                     v.audio = p[12];
+                    if (p.length > 13 && isNumber(p[13])) v.added = Integer.parseInt(p[13]);
                 } else {
                     parse(v);
                     old = true;
@@ -755,6 +893,8 @@ final class Iptv {
             AppLog.w("iptv index: " + e.getMessage());
         }
         if (old) upgrade(f);
+        for (Map.Entry<String, List<Version>> e : cats.entrySet())
+            for (Version v : e.getValue()) if (v.added > 0) { newest.put(s.id + v.kind, true); break; }
         for (List<Version> l : idx.values()) sort(l);
         synchronized (this) {
             indexes.put(s.id, idx);
@@ -853,14 +993,9 @@ final class Iptv {
         List<Version> all = cats == null ? null : cats.get(kind + "|" + name);
         if (all == null) return Collections.emptyList();
         if (kind.equals("live")) return all;
-        List<Version> out = new ArrayList<>();
-        Map<String, Version> seen = new HashMap<>();
-        for (Version v : all) {
-            String key = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
-            Version had = seen.get(key);
-            if (had == null) { seen.put(key, v); out.add(v); }
-            else if (v.score > had.score) { out.set(out.indexOf(had), v); seen.put(key, v); }
-        }
+        List<Version> out = new ArrayList<>(all.size());
+        Map<String, Integer> seen = new HashMap<>(all.size() * 2);
+        for (Version v : all) once(out, seen, v);
         return out;
     }
 
@@ -876,8 +1011,10 @@ final class Iptv {
     /** All lists' categories of a kind, merged by name, in the first list's order: {key, label} each. */
     List<String[]> mergedCategories(String kind) {
         java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        boolean adult = adult();
         for (Source s : sources()) for (String c : categories(s, kind)) {
             String k = categoryKey(c);
+            if (!adult && adultCategory(c)) continue;
             if (!k.isEmpty() && !out.containsKey(k)) out.put(k, categoryLabel(c));
         }
         List<String[]> l = new ArrayList<>();
@@ -888,24 +1025,142 @@ final class Iptv {
     /** A merged category: what each list has under that name, each title once (its best version). */
     List<Version> mergedCategory(String kind, String key) {
         List<Version> out = new ArrayList<>();
-        Map<String, Version> seen = new HashMap<>();
+        Map<String, Integer> seen = new HashMap<>();   // title → its place in the list
         for (Source s : sources()) for (String c : categories(s, kind)) {
             if (!categoryKey(c).equals(key)) continue;
-            for (Version v : category(s, kind, c)) {
-                String k = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
-                Version had = seen.get(k);
-                if (had == null) { seen.put(k, v); out.add(v); }
-                else if (v.score > had.score) { out.set(out.indexOf(had), v); seen.put(k, v); }
-            }
+            for (Version v : category(s, kind, c)) once(out, seen, v);
         }
         return out;
+    }
+
+    // MARK: - Shelves: shortcuts above the categories
+
+    static final String CONTINUE = "*continuar", FAVOURITES = "*favoritos", NEW = "*novidades";
+    private static final Pattern ADULT = Pattern.compile("(?i)(^|[^\\p{L}])(adultos?|adults?|xxx|porn\\p{L}*|hentai|er[oó]tic\\p{L}*|onlyfans)([^\\p{L}]|$)|\\+\\s*18|18\\s*\\+");
+
+    /** A category most families don't want on the living room's TV: hidden until turned on in Ajustes. */
+    static boolean adultCategory(String name) { return ADULT.matcher(name).find(); }
+
+    boolean adult() { return prefs.getBoolean("adult", false); }
+
+    /** The shortcuts that have something in them: {key, label} each. */
+    List<String[]> shelves(String kind) {
+        List<String[]> out = new ArrayList<>();
+        for (JSONObject o : PlayerActivity.Resume.list(context, 200)) if (kind.equals(o.optString("kind")) && !resumeTag(o).isEmpty()) {
+            out.add(new String[] {CONTINUE, "Continuar"});
+            break;
+        }
+        if (saved(kind).length() > 0) out.add(new String[] {FAVOURITES, "★ Favoritos"});
+        for (Source s : sources()) if (newest.containsKey(s.id + kind)) { out.add(new String[] {NEW, "Novidades"}); break; }
+        return out;
+    }
+
+    /** Lists whose items say when they came (providers' files from before this was read don't, until the next update). */
+    private final Map<String, Boolean> newest = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The "list:item" something left in the middle was playing from, or "". */
+    static String resumeTag(JSONObject o) {
+        String tag = o.optString("version");
+        if (!tag.isEmpty()) return tag;
+        String[] p = o.optString("key").split(":");
+        return p.length < 3 || !p[0].equals("iptv") ? "" : p[1] + ":" + (p[2].startsWith("s") ? p[2].substring(1) : p[2]);
+    }
+
+    private interface Each { void item(Version v); }
+
+    private void all(String kind, Each each) {
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        boolean adult = adult();
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet())
+                if (e.getKey().startsWith(kind + "|") && (adult || !adultCategory(e.getKey().substring(kind.length() + 1)))) for (Version v : e.getValue()) each.item(v);
+    }
+
+    /** A shortcut's titles. Goes through the whole catalogue: off the main thread. */
+    List<Version> shelf(String kind, String key) {
+        List<Version> out = new ArrayList<>();
+        if (key.equals(NEW)) {
+            // The latest 400 files are some 150 titles (each one comes in a few qualities and categories).
+            java.util.PriorityQueue<Version> last = new java.util.PriorityQueue<>(401, (a, b) -> Integer.compare(a.added, b.added));
+            all(kind, v -> {
+                if (v.added == 0 || last.size() == 400 && v.added <= last.peek().added) return;
+                last.add(v);
+                if (last.size() > 400) last.poll();
+            });
+            List<Version> l = new ArrayList<>(last);
+            Collections.sort(l, (a, b) -> a.added != b.added ? Integer.compare(b.added, a.added) : a.title.compareTo(b.title));
+            Map<String, Integer> seen = new HashMap<>();
+            for (Version v : l) once(out, seen, v);
+            return out.size() > 150 ? new ArrayList<>(out.subList(0, 150)) : out;
+        }
+        List<String> wanted = new ArrayList<>();
+        if (key.equals(CONTINUE)) {
+            for (JSONObject o : PlayerActivity.Resume.list(context, 200))
+                if (kind.equals(o.optString("kind")) && !wanted.contains(resumeTag(o))) wanted.add(resumeTag(o));
+            Map<String, Version> found = new HashMap<>();
+            java.util.Set<String> tags = new java.util.HashSet<>(wanted);
+            all(kind, v -> { if (tags.contains(v.tag())) found.put(v.tag(), v); });
+            Map<String, Integer> seen = new HashMap<>();
+            for (String t : wanted) if (found.containsKey(t)) once(out, seen, found.get(t));
+            return out;
+        }
+        JSONArray a = saved(kind);
+        for (int i = a.length() - 1; i >= 0; i--) wanted.add(a.optString(i));   // the last one added first
+        Map<String, Version> best = new HashMap<>();
+        java.util.Set<String> names = new java.util.HashSet<>(wanted);
+        all(kind, v -> {
+            String id = savedId(v);
+            if (!names.contains(id)) return;
+            Version had = best.get(id);
+            if (had == null || v.score > had.score) best.put(id, v);
+        });
+        for (String id : wanted) if (best.containsKey(id)) out.add(best.get(id));
+        return out;
+    }
+
+    // Saved by name, not by the list's number: they survive changing lists.
+    private static String savedId(Version v) { return v.title + "|" + v.year; }
+
+    private JSONArray saved(String kind) {
+        try { return new JSONArray(prefs.getString("saved." + kind, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    boolean isSaved(Version v) {
+        JSONArray a = saved(v.kind);
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(savedId(v))) return true;
+        return false;
+    }
+
+    void toggleSaved(Version v) {
+        JSONArray a = saved(v.kind), out = new JSONArray();
+        boolean had = false;
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(savedId(v))) had = true; else out.put(a.optString(i));
+        if (!had) out.put(savedId(v));
+        prefs.edit().putString("saved." + v.kind, out.toString()).apply();
+    }
+
+    /** Adds a title, or takes the place of a worse copy of it. */
+    static void once(List<Version> out, Map<String, Integer> seen, Version v) {
+        String key = v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year;
+        Integer at = seen.get(key);
+        if (at == null) { seen.put(key, out.size()); out.add(v); }
+        else if (v.score > out.get(at).score) out.set(at, v);
+    }
+
+    /** The name alone, when the year goes somewhere else: "Batman (2022) [4K]" → "Batman". */
+    static String name(Version v) {
+        String s = display(v);
+        if (v.year.isEmpty()) return s;
+        String t = s.replace("(" + v.year + ")", "").replaceAll("[\\s\\-–]+" + v.year + "$", "").trim();
+        return t.isEmpty() ? s : t;
     }
 
     /** "Batman (2022) [4K]" → "Batman (2022)" for showing. */
     static String display(Version v) {
         String s = PREFIX.matcher(v.raw).replaceFirst("");
-        s = s.replaceAll("\\[[^\\]]*\\]", " ").replaceAll("(?i)\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b", " ");
-        return s.replaceAll("\\s+", " ").replaceAll("[\\s\\-|]+$", "").trim();
+        s = QUALITY_MARKS.matcher(s).replaceAll(" ");
+        return TAIL.matcher(SPACES.matcher(s).replaceAll(" ")).replaceFirst("").trim();
     }
 
     List<Program> guide(Version channel) { return guide(channel, 4); }
@@ -1022,7 +1277,79 @@ final class Iptv {
             }
         }
         sort(out);
-        return out;
+        return pickedFirst(out, prefs.getString("pick " + t.kind + "#" + t.id, null));
+    }
+
+    /**
+     * The same film or show in all your lists, without TMDB (light mode, or a title TMDB doesn't know): by the lists' own
+     * TMDB number, or by the name as read, with the same year when both tell it. Goes through the lists: off the main thread.
+     */
+    List<Version> alike(Version of) {
+        List<Version> out = new ArrayList<>();
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        java.util.Set<String> seen = new java.util.HashSet<>();   // an item can be in two categories
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet()) {
+                if (!e.getKey().startsWith(of.kind + "|")) continue;
+                for (Version v : e.getValue()) if (sameTitle(of, v) && seen.add(v.tag())) out.add(v);
+            }
+        sort(out);
+        return pickedFirst(out, prefs.getString("pick " + of.kind + ":" + of.title, null));
+    }
+
+    static boolean sameTitle(Version a, Version b) {
+        if (a == b) return true;
+        if (a.tmdb > 0 && b.tmdb > 0) return a.tmdb == b.tmdb;
+        return !a.title.isEmpty() && a.title.equals(b.title) && (a.year.isEmpty() || b.year.isEmpty() || a.year.equals(b.year));
+    }
+
+    /** The choice for a title played straight from the lists (see pick below). */
+    void pick(Version v) { prefs.edit().putString("pick " + v.kind + ":" + v.title, v.tag()).apply(); }
+
+    /** How an item played straight from a list is saved: "iptv:LIST:ID" a film, "iptv:LIST:sID:" + the episode a show. */
+    static String keyOf(Version v) { return "iptv:" + v.source.id + ":" + (v.kind.equals("tv") ? "s" + v.id + ":" : v.id); }
+
+    /** The item a key like that belongs to, or null (another kind of key, or its list is gone). */
+    Version fromKey(String key) {
+        String[] p = key == null ? new String[0] : key.split(":");
+        if (p.length < 3 || !p[0].equals("iptv")) return null;
+        boolean show = p[2].startsWith("s");
+        String tag = p[1] + ":" + (show ? p[2].substring(1) : p[2]);
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet())
+                if (e.getKey().startsWith(show ? "tv|" : "movie|")) for (Version v : e.getValue()) if (v.tag().equals(tag)) return v;
+        return null;
+    }
+
+    /** The list and version someone chose for a title (Fonte): it stays the first one for it. */
+    void pick(String kind, int tmdb, Version v) {
+        if (tmdb > 0) prefs.edit().putString("pick " + kind + "#" + tmdb, v.tag()).apply();
+    }
+
+    static List<Version> pickedFirst(List<Version> l, String tag) {
+        for (int i = 1; tag != null && i < l.size(); i++) if (l.get(i).tag().equals(tag)) { l.add(0, l.remove(i)); break; }
+        return l;
+    }
+
+    /** The same episode in another list's version of the show (each list numbers its files its own way), or -1. */
+    static int indexOf(List<Episode> list, int season, int number) {
+        for (int i = 0; list != null && i < list.size(); i++) if (list.get(i).season == season && list.get(i).number == number) return i;
+        return -1;
+    }
+
+    /** What plays after the episode at `at`, for the player. */
+    static JSONArray after(List<Episode> list, int at, String show, String keyPrefix) {
+        JSONArray next = new JSONArray();
+        for (int j = at + 1; j < list.size(); j++) {
+            Episode n = list.get(j);
+            try {
+                next.put(new JSONObject().put("url", episodeUrl(n)).put("title", show).put("subtitle", n.subtitle()).put("key", keyPrefix + n.id));
+            } catch (Exception ignored) {}
+        }
+        return next;
     }
 
     boolean has(Movies.Title t) { return !versions(t).isEmpty(); }
@@ -1070,6 +1397,8 @@ final class Iptv {
     // MARK: - Names and versions
 
     private static final Pattern YEAR = Pattern.compile("(?<![0-9])(19[3-9][0-9]|20[0-4][0-9])(?![0-9])");
+    private static final Pattern QUALITY_MARKS = Pattern.compile("\\[[^\\]]*\\]|(?i:\\b(4K|UHD|FHD|FULL ?HD|HD|SD|H\\.?26[45]|HEVC|X26[45]|DUBLADO|LEGENDADO|DUAL|AUDIO|NACIONAL)\\b)"),
+            SPACES = Pattern.compile("\\s+"), TAIL = Pattern.compile("[\\s\\-|]+$");
     private static final Pattern PREFIX = Pattern.compile("^\\s*(\\|?[A-Za-z]{2,3}\\|?)\\s*[|:\\-]\\s+");
     private static final Pattern BRACKETS = Pattern.compile("[\\[(][^\\])]*[\\])]");
     private static final String[] NOISE = {"4k", "uhd", "fhd", "hd", "sd", "hdr", "hdr10", "dv", "2160p", "1080p", "720p", "480p", "h264", "h265",
@@ -1170,15 +1499,64 @@ final class Iptv {
 
     // MARK: - Network
 
+    /** Where this thread's last request really ended (after redirects): login moves a list to its new address. */
+    private static final ThreadLocal<URL> landed = new ThreadLocal<>();
+
+    /** How the app introduces itself; some providers only answer players they know, so a refusal is tried as the player does. */
+    private static final String[] AGENTS = {"Mozilla/5.0 (Linux; Android 12) FreeMyTV", PlayerActivity.AGENT};
+    private static final Map<String, Integer> agentOf = new java.util.concurrent.ConcurrentHashMap<>();   // by server: the one it answers
+
+    /** The server answered, but with an error: its number, for the message and for what to try next. */
+    static final class Refused extends IOException {
+        final int code;
+        Refused(int code) { super(refusal(code)); this.code = code; }
+    }
+
+    static String refusal(int code) {
+        if (code == 401) return "O provedor não aceitou o usuário ou a senha.";
+        if (code == 403) return "O provedor bloqueou o acesso (erro 403). Confira o usuário e a senha; se estiverem certos, só ele pode liberar.";
+        if (code == 404) return "Esse endereço existe, mas não tem lista IPTV nele (erro 404). Confira o servidor e a porta.";
+        if (code >= 500) return "O servidor do provedor está com problema agora (erro " + code + "). Tente de novo mais tarde.";
+        return "O provedor recusou o pedido (erro " + code + ").";
+    }
+
     private static HttpURLConnection open(String url, int readTimeout) throws IOException {
+        String server = new URL(url).getAuthority();
+        Integer known = agentOf.get(server);
+        int first = known == null ? 0 : known;
+        try {
+            return open(url, readTimeout, AGENTS[first]);
+        } catch (Refused e) {
+            if (e.code == 404) throw e;
+            HttpURLConnection c;
+            try { c = open(url, readTimeout, AGENTS[1 - first]); } catch (IOException again) { throw e; }
+            agentOf.put(server, 1 - first);
+            return c;
+        }
+    }
+
+    private static HttpURLConnection open(String url, int readTimeout, String agent) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(readTimeout);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) FreeMyTV");
+        c.setRequestProperty("User-Agent", agent);
         int code = c.getResponseCode();
+        for (int hops = 0; (code == 301 || code == 302 || code == 307 || code == 308) && hops < 3; hops++) {
+            // Java doesn't follow http -> https on its own, and many providers move their servers like this.
+            String to = c.getHeaderField("Location");
+            URL at = c.getURL();
+            c.disconnect();
+            if (to == null) break;
+            c = (HttpURLConnection) new URL(at, to).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(readTimeout);
+            c.setRequestProperty("User-Agent", agent);
+            code = c.getResponseCode();
+        }
+        landed.set(c.getURL());
         if (code != 200) {
             c.disconnect();
-            throw new IOException(code == 401 || code == 403 ? "Usuário ou senha não aceitos." : "O servidor respondeu " + code + ".");
+            throw new Refused(code);
         }
         return c;
     }

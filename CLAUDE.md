@@ -227,6 +227,12 @@ HDMI (Chromecast with Google TV, Google TV Streamer, onn 4K, NVIDIA Shield). Set
   the key to the TV. Sony ships its own Apple TV build, `com.apple.atve.sony.appletv`.
   Xiaomi projectors made by Formovie (Fengmi; L1, MediaTek, Google TV 14 tested) send the same `KEYCODE_STEM_1` for
   Netflix (`RemoteKeys.STEM_NETFLIX`); their YouTube button goes to MediaTek's `GlobalKeyReceiver` and stays with the system.
+- Long lists (`Grid`, with what it shows in `Cells`): posters, category names, channels and episodes are drawn on one
+  canvas and the selection is an index that only the arrows change. Never one view per item, and never rebuild a tab under
+  the remote when a list changes: fill in what changed (`IptvBrowser.update`, `Ajustes.update`, `LivePanel.onIptv`).
+- `tools/tv` goes through every screen on a virtual TV (an emulator on GitHub's runners) with the remote's keys, in both
+  versions, with a made-up provider; `.github/workflows/tv.yml` runs it on every pull request. A new screen or button
+  gets its step in `passos.py`. It presses keys: it refuses anything but the emulator.
 - After any change, `./build.sh` must end with `Built FreeMyTV.apk`. It writes `versionName` as `<versionName> (<git hash>)`
   (`+` after the hash with uncommitted changes) into a copy of the manifest, `out/AndroidManifest.xml` (aapt2's
   `--version-name` doesn't replace a version the manifest already has); the main menu of Free My TV shows it. Build

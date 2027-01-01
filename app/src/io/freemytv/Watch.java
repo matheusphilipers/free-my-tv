@@ -39,12 +39,12 @@ final class Watch {
     static void show(Activity a, String title, String subtitle, List<String> broadcasters, List<String> teams, List<String> extra, String memory) {
         Iptv iptv = Iptv.get(a);
         if (!iptv.connected()) {
-            android.widget.Toast.makeText(a, "Conecte suas listas IPTV em Assistir › Ajustes para assistir por aqui.", android.widget.Toast.LENGTH_LONG).show();
+            TvUi.notice(a, "Conecte suas listas IPTV em Assistir › Ajustes para assistir por aqui.", true);
             return;
         }
         Lineup ready = Lineup.ready(a);
         if (ready != null) { open(a, ready, title, subtitle, broadcasters, teams, extra, memory); return; }
-        android.widget.Toast.makeText(a, "Procurando os canais nas suas listas…", android.widget.Toast.LENGTH_SHORT).show();
+        TvUi.notice(a, "Procurando os canais nas suas listas…", false);
         Movies.get(a).run(() -> Lineup.get(a), l -> { if (l != null && !a.isFinishing()) open(a, l, title, subtitle, broadcasters, teams, extra, memory); });
     }
 

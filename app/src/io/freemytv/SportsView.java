@@ -113,7 +113,7 @@ final class SportsView extends View implements HomeData.Listener {
         if (sd == null) return;
         boolean night = data.isNight(System.currentTimeMillis());
         sd.night = night ? 1 : 0;
-        bg.setColor(night ? 0xFF0E0F13 : 0xFFE9EBEF);
+        bg.setColor(night ? TvUi.NIGHT : 0xFFE9EBEF);
         c.drawRect(0, 0, getWidth(), getHeight(), bg);
         float x = 72 * k;
         sd.text(Ui.semibold, 44, sd.ink(false));

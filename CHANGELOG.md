@@ -4,6 +4,77 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 `<versão> (<código do commit>)`, por exemplo `1.2 (ab12cd3)`; os pacotes da LG e da Samsung têm a versão própria
 (`1.2.0` desde o Esportes na web), que só muda quando o `web/` muda.
 
+## 1.5 (2027-01-01)
+
+### Adicionado
+
+- **Atalhos no topo de Filmes e Séries:** *Continuar* (com a barra de quanto falta), *★ Favoritos* e *Novidades*, o que o
+  provedor colocou por último. Vale também no modo leve.
+- **Segurar OK num filme ou série** favorita, ou tira de *Continuar*.
+
+### Alterado
+
+- **Conteúdo adulto escondido também em Filmes, Séries e na busca**, não só nos canais. Liga em *Ajustes → Reprodução*.
+
+- **Filmes, Séries e Ao vivo muito mais leves.** As listas são desenhadas numa tela só, e só o que aparece nela: abrir uma
+  categoria com milhares de títulos não monta mais centenas de peças. As capas carregam a partir do que está na tela.
+- **Sem "Mostrar mais":** a categoria inteira está lá, é só descer.
+- **Ajustes por seções** (Minhas listas, Adicionar lista, Reprodução…), à esquerda, com uma de cada vez à direita.
+- **Três aparências que não se confundem:** onde o controle está (branco), o que está escolhido (âmbar) e um botão
+  principal. Antes o escolhido e o selecionado eram os dois brancos.
+- **Episódios no mesmo padrão:** temporadas à esquerda, episódios à direita, aberto no que você estava vendo.
+- **VOLTAR sobe um passo:** do conteúdo para as abas, das abas para a tela inicial. ▼ devolve ao mesmo título.
+- Letras maiores nas listas, e o ano embaixo do nome.
+- **Modo leve:** visual escuro como o completo, movimentos mais curtos e nada cresce ao ser selecionado.
+
+### Corrigido
+
+- A seleção voltava para o topo ao carregar mais títulos, ao trocar de aba e enquanto uma lista baixava.
+- *Atualizar agora* podia ficar fora da tela ou perder a seleção no meio do download.
+- Fechar o menu de um canal levava a seleção para as abas.
+- Passar por cima de *Início* já saía do Assistir; agora só com o OK.
+- Uma série que o catálogo não conhece abre os episódios direto da lista.
+- O mosaico não aparece mais no modo leve, que não o tem.
+- Os botões *Próximo episódio* e *Assistir créditos* apareciam cortados.
+- Depois de ver episódios em sequência, VOLTAR cai no episódio em que você parou.
+
+### Para quem desenvolve
+
+- **TV virtual** (`tools/tv`, `.github/workflows/tv.yml`): a cada pull request, uma Android TV percorre todas as telas só com
+  o controle, nas duas versões, com uma lista inventada, e falha se a seleção se perder.
+
+## 1.4 (2026-12-26)
+
+### Adicionado
+
+- **Adicionar lista pelo celular:** a TV mostra um QR code (e o endereço com um código, para quem não consegue ler o QR);
+  no celular, no mesmo Wi-Fi, abre o formulário, e um erro num campo não apaga o que já foi digitado nos outros. A TV e o celular
+  mostram cada passo: celular conectado, conectando, lista adicionada ou o que deu errado.
+- **Escolher a fonte em filmes e séries.** Na página do título, o botão *Fonte* troca a lista (e a qualidade); no player,
+  segurando o OK ou no botão *Fonte*, o filme ou episódio continua do mesmo ponto na outra lista. A escolha fica valendo
+  para aquele título. Se a lista não abrir, o player tenta a próxima sozinho. Vale também no modo leve.
+- **Link M3U completo num campo só:** servidor, usuário e senha saem dele.
+
+### Alterado
+
+- **Todas as telas com a mesma cara.** Com os filmes ligados, a tela inicial é escura o dia todo, e agora Assistir,
+  Esportes e a gaveta acompanham (antes ficavam cinza-claro de dia). O fundo escuro é a mesma cor em todas. Quem prefere
+  claro escolhe em *Ajustes do Início → Tema → Claro*.
+- **Sem clarão ao trocar de tela:** as janelas já nascem escuras e entram com uma transição curta, igual em todas.
+- **Avisos com o visual do app**, no lugar dos do Android.
+- **As abas do topo abrem só com o OK**, não ao passar por cima.
+
+### Corrigido
+
+- Ao conectar uma lista, o app tenta `http` quando o `https` não responde (e o contrário), se apresenta como player ao
+  provedor que recusa o primeiro pedido, e diz o motivo certo: porta fechada, conta vencida, acesso bloqueado (403)…
+- Adicionar uma lista não espera mais a fila dos outros downloads: avisa assim que o provedor aceita a conta, e o
+  catálogo baixa depois, com o andamento no cartão da lista ("Baixando filmes: 12500…").
+- Em séries, só dava para usar a primeira lista: o botão *Versões* não servia para episódios.
+- O conteúdo do Assistir não passa mais por baixo das abas ao rolar a página.
+- **Entradas HDMI** some em aparelho que não tem entrada HDMI (um box), onde a lista vinha vazia.
+- Mensagens de erro claras ao adicionar uma lista, sem lista repetida, e segue o provedor que mudou de endereço.
+
 ## 1.3 (2026-11-04)
 
 ### Adicionado

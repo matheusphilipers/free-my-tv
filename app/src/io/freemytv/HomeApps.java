@@ -196,9 +196,9 @@ final class HomeApps {
     /** The keys of the top buttons, in order (Settings > Top Buttons; by default Live TV, HDMI Inputs, Settings). */
     static List<String> topButtonKeys() {
         List<String> saved = Prefs.topButtons();
-        if (saved == null) return TOP_DEFAULT;
+        if (saved == null) saved = TOP_DEFAULT;
         List<String> keys = new ArrayList<>();
-        for (String key : saved) if (TOP_DEFAULT.contains(key) && !keys.contains(key)) keys.add(key);
+        for (String key : saved) if (TOP_DEFAULT.contains(key) && !keys.contains(key) && (!key.equals(TOP_INPUTS) || hasHdmi())) keys.add(key);
         return keys;
     }
 
@@ -207,6 +207,27 @@ final class HomeApps {
         List<Item> items = new ArrayList<>();
         for (String key : topButtonKeys()) items.add(topButton(key));
         return items;
+    }
+
+    private static volatile Boolean hdmi;
+
+    /**
+     * Whether this device has HDMI inputs at all. A streaming box (Xiaomi TV Box, Chromecast) has none: it plugs into
+     * the TV's HDMI and can't switch the TV's own inputs, so its HDMI Inputs button would open an empty list.
+     */
+    static boolean hasHdmi() {
+        Boolean known = hdmi;
+        if (known != null) return known;
+        Context c = Prefs.context();
+        if (c == null) return true;
+        boolean any = false;
+        try {
+            TvInputManager tim = (TvInputManager) c.getSystemService(Context.TV_INPUT_SERVICE);
+            if (tim != null) for (TvInputInfo info : tim.getTvInputList()) if (info.getType() == TvInputInfo.TYPE_HDMI) { any = true; break; }
+        } catch (RuntimeException ignored) {
+        }
+        hdmi = any;
+        return any;
     }
 
     private static Item topButton(String key) {
@@ -220,7 +241,7 @@ final class HomeApps {
     /** What can go in the top buttons, as {key, name}. */
     static List<String[]> topCandidates() {
         List<String[]> out = new ArrayList<>();
-        for (String key : TOP_DEFAULT) out.add(new String[] {key, topButton(key).label});
+        for (String key : TOP_DEFAULT) if (!key.equals(TOP_INPUTS) || hasHdmi()) out.add(new String[] {key, topButton(key).label});
         return out;
     }
 
