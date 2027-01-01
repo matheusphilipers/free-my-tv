@@ -6,7 +6,15 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 
 ## 1.5 (2027-01-01)
 
+### Adicionado
+
+- **Atalhos no topo de Filmes e Séries:** *Continuar* (com a barra de quanto falta), *★ Favoritos* e *Novidades*, o que o
+  provedor colocou por último. Vale também no modo leve.
+- **Segurar OK num filme ou série** favorita, ou tira de *Continuar*.
+
 ### Alterado
+
+- **Conteúdo adulto escondido também em Filmes, Séries e na busca**, não só nos canais. Liga em *Ajustes → Reprodução*.
 
 - **Filmes, Séries e Ao vivo muito mais leves.** As listas são desenhadas numa tela só, e só o que aparece nela: abrir uma
   categoria com milhares de títulos não monta mais centenas de peças. As capas carregam a partir do que está na tela.
@@ -27,6 +35,8 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
 - Passar por cima de *Início* já saía do Assistir; agora só com o OK.
 - Uma série que o catálogo não conhece abre os episódios direto da lista.
 - O mosaico não aparece mais no modo leve, que não o tem.
+- Os botões *Próximo episódio* e *Assistir créditos* apareciam cortados.
+- Depois de ver episódios em sequência, VOLTAR cai no episódio em que você parou.
 
 ### Para quem desenvolve
 

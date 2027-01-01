@@ -902,7 +902,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         if (Lite.on()) {
             // No TMDB pages: a movie plays, a show opens its seasons and episodes from the list.
             if (v.kind.equals("tv")) openShow(v);
-            else PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
+            else PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.name(v), (v.year.isEmpty() ? "" : v.year + " · ") + v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
             return;
         }
         if (v.tmdb > 0) { TvUi.open(this, v.kind, v.tmdb); return; }
@@ -911,7 +911,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         String name = v.title.isEmpty() ? Iptv.display(v) : v.title;
         movies.run(() -> movies.search(v.kind, name, v.year), id -> {
             if (id != null && id > 0) TvUi.open(this, v.kind, id);
-            else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
+            else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.name(v), (v.year.isEmpty() ? "" : v.year + " · ") + v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
             else openShow(v);   // not in the catalog: its episodes, straight from the list
         });
     }
@@ -968,13 +968,9 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             }
             // Where each episode was left, in any of the lists: season:number → its key.
             java.util.Map<String, String> left = new java.util.LinkedHashMap<>();
-            for (org.json.JSONObject o : PlayerActivity.Resume.list(this, 100)) {
-                String k = o.optString("key");
-                int[] n = PlayerActivity.Resume.episode(o);
-                for (Iptv.Version x : same) if (n != null && k.startsWith(Iptv.keyOf(x)) && !left.containsKey(n[0] + ":" + n[1])) left.put(n[0] + ":" + n[1], k);
-            }
+            leftOf(same, left);
             content.removeAllViews();
-            content.addView(showPage(show, list, left, fonte), new FrameLayout.LayoutParams(MATCH, MATCH));
+            content.addView(showPage(show, same, list, left, fonte), new FrameLayout.LayoutParams(MATCH, MATCH));
             enter.requestFocus();
         });
     }
@@ -982,8 +978,18 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
     /** Back from the player: an episode left in the middle says so. */
     private Runnable freshShow;
 
+    /** The episodes of a show left in the middle, newest first: "season:number" → what it was saved with (from any list). */
+    private void leftOf(List<Iptv.Version> same, java.util.Map<String, String> left) {
+        left.clear();
+        for (org.json.JSONObject o : PlayerActivity.Resume.list(this, 100)) {
+            String k = o.optString("key");
+            int[] n = PlayerActivity.Resume.episode(o);
+            for (Iptv.Version x : same) if (n != null && k.startsWith(Iptv.keyOf(x)) && !left.containsKey(n[0] + ":" + n[1])) left.put(n[0] + ":" + n[1], k);
+        }
+    }
+
     /** Seasons on the left, episodes on the right; it opens on the episode you were watching. */
-    private View showPage(Iptv.Version show, List<Iptv.Episode> all, java.util.Map<String, String> left, TvUi.Chip fonte) {
+    private View showPage(Iptv.Version show, List<Iptv.Version> same, List<Iptv.Episode> all, java.util.Map<String, String> left, TvUi.Chip fonte) {
         String prefix = Iptv.keyOf(show), title = Iptv.display(show);
         List<Integer> seasons = new ArrayList<>();
         for (Iptv.Episode e : all) if (!seasons.contains(e.season)) seasons.add(e.season);
@@ -1050,7 +1056,18 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         body.addView(rail, ui.margins(ui.px(340), MATCH, 0, 0, 32, 0));
         body.addView(grid, new LinearLayout.LayoutParams(0, MATCH, 1));
         page.addView(body, new LinearLayout.LayoutParams(MATCH, 0, 1));
-        freshShow = () -> { notes.clear(); grid.invalidate(); };
+        // Back from the player, maybe some episodes later: the one left in the middle is selected.
+        freshShow = () -> {
+            leftOf(same, left);
+            notes.clear();
+            if (!left.isEmpty()) {
+                String[] n = left.keySet().iterator().next().split(":");
+                int s = seasons.indexOf(Integer.parseInt(n[0]));
+                if (s >= 0 && s != names.picked) { rail.select(s); names.focused(s); }
+                for (int i = 0; i < shown.size(); i++) if (String.valueOf(shown.get(i).number).equals(n[1]) && String.valueOf(shown.get(i).season).equals(n[0])) grid.select(i);
+            }
+            grid.invalidate();
+        };
         enter = grid;
         lastInside = null;
         return page;

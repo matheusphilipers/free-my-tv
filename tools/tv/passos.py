@@ -104,9 +104,9 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
         shot("player-outra-fonte")
         check(moving(), "Player: plays from the other list")
         key("DPAD_CENTER", wait=1.5)   # paused: the screen can only be read while nothing moves
-        what = words(tree())
         shot("player-pausado")
-        check("PRAIA" in what.upper(), "Player: the other list is the one playing (%s)" % what[:80])
+        opened = [l.split("player: open ")[1] for l in sh("logcat", "-d", "-s", "FreeMyTV").splitlines() if "player: open " in l]
+        check(len(opened) == 2 and opened[0].split("[")[1][:2] != opened[1].split("[")[1][:2], "Player: the other list is the one playing (%s)" % opened)
         for _ in range(4):
             if "PlayerActivity" in top(): key("BACK", wait=1.2)
         check("MoviesActivity" in top() and focused()[0] == near, "Filmes: VOLTAR from the player returns to the film (%s)" % focused()[0])
@@ -144,12 +144,12 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
         shot("episodio-no-fim")
         time.sleep(28)
         key("DPAD_CENTER", wait=1.5)
-        what = words(tree())
         shot("episodio-seguinte")
-        check("E2" in what, "Séries: the next episode comes by itself (%s)" % what[:80])
+        opened = [l.split("player: open ")[1] for l in sh("logcat", "-d", "-s", "FreeMyTV").splitlines() if "player: open " in l]
+        check(opened[-1].startswith("T2:E2"), "Séries: the next episode comes by itself (%s)" % opened[-2:])
         for _ in range(4):
             if "PlayerActivity" in top(): key("BACK", wait=1.2)
-        check("Episódio" in focused()[0], "Séries: VOLTAR from the player returns to the episodes (%s)" % focused()[0])
+        check(focused()[0].startswith("2 "), "Séries: VOLTAR from the player returns to the episode left in the middle (%s)" % focused()[0])
         shot("serie-depois")
         key("BACK", wait=2)
         check(focused()[0] == near, "Séries: VOLTAR returns to the show (%s)" % focused()[0])

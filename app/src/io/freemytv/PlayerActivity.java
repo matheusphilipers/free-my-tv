@@ -224,7 +224,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
         nextGo = ui.button("▶   Próximo episódio", true, () -> { hideNext(); save(); playNext(); });
         nextButtons.addView(credits, ui.margins(WRAP, WRAP, 0, 0, 14, 0));
         nextButtons.addView(nextGo);
-        nextBox.addView(nextButtons);
+        nextBox.addView(nextButtons, TvUi.lp(WRAP, WRAP));   // (a row takes the column's width by default: the line above, and cut the buttons)
         nextBox.setVisibility(View.GONE);
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END | Gravity.BOTTOM);
         np.setMargins(0, 0, ui.px(80), ui.px(320));
@@ -431,6 +431,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
     }
 
     private void start(Intent i) {
+        AppLog.w("player: open " + i.getStringExtra("subtitle") + " [" + i.getStringExtra("version") + "]");
         url = i.getStringExtra("url");
         key = i.getStringExtra("key");
         title.setText(i.getStringExtra("title"));

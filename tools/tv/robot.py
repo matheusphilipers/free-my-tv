@@ -31,7 +31,7 @@ def fast(name, times):
 
 def tree():
     for _ in range(6):
-        sh("shell", "uiautomator dump /sdcard/ui.xml")
+        sh("shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")   # (it writes nothing while a video plays)
         x = sh("shell", "cat /sdcard/ui.xml")
         try:
             return ET.fromstring(x[x.index("<?xml"):])

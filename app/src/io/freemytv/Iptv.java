@@ -124,7 +124,11 @@ final class Iptv {
         int seconds;
 
         /** "T2:E5 · Name" (the player reads the numbers from it). */
-        String subtitle() { return "T" + season + ":E" + number + " · " + title; }
+        String subtitle() {
+            String t = title.trim();
+            boolean plain = t.isEmpty() || t.matches("(?i)(epis[oó]dio|episode|ep\\.?)\\s*0*" + number);   // "Episódio 2" says nothing new
+            return "T" + season + ":E" + number + (plain ? "" : " · " + t);
+        }
     }
 
     /** What's on a channel: title, start and end (epoch ms). */
