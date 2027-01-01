@@ -98,6 +98,7 @@ final class Iptv {
         String title = "", year = "";
         String quality = "", codec = "", audio = "";
         int score;          // higher plays first
+        int added;          // when the provider put it there or changed it (minutes since 1970; 0: not said)
 
         /** Which list and which item of it: stays the same while the list is there. */
         String tag() { return source.id + ":" + id; }
@@ -243,11 +244,12 @@ final class Iptv {
         List<Version> out = new ArrayList<>();
         if (q.isEmpty()) return out;
         Map<String, Version> seen = new HashMap<>();
+        boolean adult = adult();
         List<Map<String, List<Version>>> all;
         synchronized (this) { all = new ArrayList<>(categories.values()); }
         for (Map<String, List<Version>> cats : all) {
             for (Map.Entry<String, List<Version>> e : cats.entrySet()) {
-                if (e.getKey().startsWith("live|")) continue;
+                if (e.getKey().startsWith("live|") || !adult && adultCategory(e.getKey().substring(e.getKey().indexOf('|') + 1))) continue;
                 for (Version v : e.getValue()) {
                     if (!(" " + v.title + " ").contains(" " + q) ) continue;
                     String key = v.kind + (v.tmdb > 0 ? "#" + v.tmdb : v.title + " " + v.year);
@@ -368,7 +370,7 @@ final class Iptv {
         for (Map<String, List<Version>> cats : all)
             for (Map.Entry<String, List<Version>> e : cats.entrySet())
                 if (e.getKey().startsWith("live|"))
-                    for (Version v : e.getValue()) if (normalize(v.raw).contains(q) && !out.contains(v)) out.add(v);
+                    for (Version v : e.getValue()) if (normalize(v.raw).contains(q) && !out.contains(v) && (adult() || !adultCategory(v.category))) out.add(v);
         return out;
     }
 
@@ -776,6 +778,7 @@ final class Iptv {
             while (r.hasNext()) {
                 String name = "", ext = "mp4", cat = "", tmdb = "", icon = "", epg = "";
                 int id = 0;
+                long added = 0;
                 r.beginObject();
                 while (r.hasNext()) {
                     String key = r.nextName();
@@ -788,6 +791,7 @@ final class Iptv {
                         case "tmdb": case "tmdb_id": tmdb = str(r); break;
                         case "stream_icon": case "cover": icon = str(r); break;
                         case "epg_channel_id": epg = str(r); break;
+                        case "added": case "last_modified": added = Math.max(added, (long) num(r)); break;
                         default: r.skipValue();
                     }
                 }
@@ -796,7 +800,7 @@ final class Iptv {
                 if (kind.equals("live")) ext = "m3u8";
                 String category = cats.containsKey(cat) ? cats.get(cat) : "";
                 out.write(kind + "\t" + id + "\t" + clean(ext) + "\t" + digits(tmdb) + "\t" + clean(category) + "\t" + clean(name) + "\t" + clean(icon) + "\t" + clean(epg));
-                if (!kind.equals("live")) out.write(parsed(clean(name), clean(category)));
+                if (!kind.equals("live")) out.write(parsed(clean(name), clean(category)) + "\t" + added / 60);
                 out.write("\n");
                 if (++n % 250 == 0) s.progress = what + ": " + n;
             }
@@ -864,6 +868,7 @@ final class Iptv {
                     v.quality = p[10];
                     v.codec = p[11];
                     v.audio = p[12];
+                    if (p.length > 13 && isNumber(p[13])) v.added = Integer.parseInt(p[13]);
                 } else {
                     parse(v);
                     old = true;
@@ -884,6 +889,8 @@ final class Iptv {
             AppLog.w("iptv index: " + e.getMessage());
         }
         if (old) upgrade(f);
+        for (Map.Entry<String, List<Version>> e : cats.entrySet())
+            for (Version v : e.getValue()) if (v.added > 0) { newest.put(s.id + v.kind, true); break; }
         for (List<Version> l : idx.values()) sort(l);
         synchronized (this) {
             indexes.put(s.id, idx);
@@ -1000,8 +1007,10 @@ final class Iptv {
     /** All lists' categories of a kind, merged by name, in the first list's order: {key, label} each. */
     List<String[]> mergedCategories(String kind) {
         java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        boolean adult = adult();
         for (Source s : sources()) for (String c : categories(s, kind)) {
             String k = categoryKey(c);
+            if (!adult && adultCategory(c)) continue;
             if (!k.isEmpty() && !out.containsKey(k)) out.put(k, categoryLabel(c));
         }
         List<String[]> l = new ArrayList<>();
@@ -1018,6 +1027,113 @@ final class Iptv {
             for (Version v : category(s, kind, c)) once(out, seen, v);
         }
         return out;
+    }
+
+    // MARK: - Shelves: shortcuts above the categories
+
+    static final String CONTINUE = "*continuar", FAVOURITES = "*favoritos", NEW = "*novidades";
+    private static final Pattern ADULT = Pattern.compile("(?i)(^|[^\\p{L}])(adultos?|adults?|xxx|porn\\p{L}*|hentai|er[oó]tic\\p{L}*|onlyfans)([^\\p{L}]|$)|\\+\\s*18|18\\s*\\+");
+
+    /** A category most families don't want on the living room's TV: hidden until turned on in Ajustes. */
+    static boolean adultCategory(String name) { return ADULT.matcher(name).find(); }
+
+    boolean adult() { return prefs.getBoolean("adult", false); }
+
+    /** The shortcuts that have something in them: {key, label} each. */
+    List<String[]> shelves(String kind) {
+        List<String[]> out = new ArrayList<>();
+        for (JSONObject o : PlayerActivity.Resume.list(context, 200)) if (kind.equals(o.optString("kind")) && !resumeTag(o).isEmpty()) {
+            out.add(new String[] {CONTINUE, "Continuar"});
+            break;
+        }
+        if (favourites(kind).length() > 0) out.add(new String[] {FAVOURITES, "★ Favoritos"});
+        for (Source s : sources()) if (newest.containsKey(s.id + kind)) { out.add(new String[] {NEW, "Novidades"}); break; }
+        return out;
+    }
+
+    /** Lists whose items say when they came (providers' files from before this was read don't, until the next update). */
+    private final Map<String, Boolean> newest = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The "list:item" something left in the middle was playing from, or "". */
+    static String resumeTag(JSONObject o) {
+        String tag = o.optString("version");
+        if (!tag.isEmpty()) return tag;
+        String[] p = o.optString("key").split(":");
+        return p.length < 3 || !p[0].equals("iptv") ? "" : p[1] + ":" + (p[2].startsWith("s") ? p[2].substring(1) : p[2]);
+    }
+
+    private interface Each { void item(Version v); }
+
+    private void all(String kind, Each each) {
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        boolean adult = adult();
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet())
+                if (e.getKey().startsWith(kind + "|") && (adult || !adultCategory(e.getKey().substring(kind.length() + 1)))) for (Version v : e.getValue()) each.item(v);
+    }
+
+    /** A shortcut's titles. Goes through the whole catalogue: off the main thread. */
+    List<Version> shelf(String kind, String key) {
+        List<Version> out = new ArrayList<>();
+        if (key.equals(NEW)) {
+            // The latest 400 files are some 150 titles (each one comes in a few qualities and categories).
+            java.util.PriorityQueue<Version> last = new java.util.PriorityQueue<>(401, (a, b) -> Integer.compare(a.added, b.added));
+            all(kind, v -> {
+                if (v.added == 0 || last.size() == 400 && v.added <= last.peek().added) return;
+                last.add(v);
+                if (last.size() > 400) last.poll();
+            });
+            List<Version> l = new ArrayList<>(last);
+            Collections.sort(l, (a, b) -> a.added != b.added ? Integer.compare(b.added, a.added) : a.title.compareTo(b.title));
+            Map<String, Integer> seen = new HashMap<>();
+            for (Version v : l) once(out, seen, v);
+            return out;
+        }
+        List<String> wanted = new ArrayList<>();
+        if (key.equals(CONTINUE)) {
+            for (JSONObject o : PlayerActivity.Resume.list(context, 200))
+                if (kind.equals(o.optString("kind")) && !wanted.contains(resumeTag(o))) wanted.add(resumeTag(o));
+            Map<String, Version> found = new HashMap<>();
+            java.util.Set<String> tags = new java.util.HashSet<>(wanted);
+            all(kind, v -> { if (tags.contains(v.tag())) found.put(v.tag(), v); });
+            Map<String, Integer> seen = new HashMap<>();
+            for (String t : wanted) if (found.containsKey(t)) once(out, seen, found.get(t));
+            return out;
+        }
+        JSONArray a = favourites(kind);
+        for (int i = a.length() - 1; i >= 0; i--) wanted.add(a.optString(i));   // the last one added first
+        Map<String, Version> best = new HashMap<>();
+        java.util.Set<String> names = new java.util.HashSet<>(wanted);
+        all(kind, v -> {
+            String id = favouriteId(v);
+            if (!names.contains(id)) return;
+            Version had = best.get(id);
+            if (had == null || v.score > had.score) best.put(id, v);
+        });
+        for (String id : wanted) if (best.containsKey(id)) out.add(best.get(id));
+        return out;
+    }
+
+    // Saved by name, not by the list's number: they survive changing lists.
+    private static String favouriteId(Version v) { return v.title + "|" + v.year; }
+
+    private JSONArray favourites(String kind) {
+        try { return new JSONArray(prefs.getString("favourites." + kind, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    boolean favourite(Version v) {
+        JSONArray a = favourites(v.kind);
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(favouriteId(v))) return true;
+        return false;
+    }
+
+    void toggleFavourite(Version v) {
+        JSONArray a = favourites(v.kind), out = new JSONArray();
+        boolean had = false;
+        for (int i = 0; i < a.length(); i++) if (a.optString(i).equals(favouriteId(v))) had = true; else out.put(a.optString(i));
+        if (!had) out.put(favouriteId(v));
+        prefs.edit().putString("favourites." + v.kind, out.toString()).apply();
     }
 
     /** Adds a title, or takes the place of a worse copy of it. */

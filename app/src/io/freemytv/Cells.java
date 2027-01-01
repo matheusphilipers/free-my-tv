@@ -36,6 +36,8 @@ final class Cells {
         abstract String badge(int i);
         /** Bottom left, in purple ("IPTV"), or "". */
         String mark(int i) { return ""; }
+        /** How much of it was watched, 0 to 1 (0: no bar). */
+        float seen(int i) { return 0; }
 
         void changed() { cut.clear(); }
 
@@ -88,6 +90,16 @@ final class Cells {
                 r.set(9 * k, h - 36 * k, 9 * k + bw, h - 9 * k);
                 c.drawRoundRect(r, 7 * k, 7 * k, p);
                 c.drawText(mark, 17 * k, h - 22.5f * k + mid(tag), tag);
+            }
+            float seen = seen(i);
+            if (seen > 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x99000000);
+                r.set(12 * k, h - 20 * k, w - 12 * k, h - 13 * k);
+                c.drawRoundRect(r, 4 * k, 4 * k, p);
+                p.setColor(TvUi.ACCENT);
+                r.right = r.left + Math.max(7 * k, r.width() * Math.min(1, seen));
+                c.drawRoundRect(r, 4 * k, 4 * k, p);
             }
             if (f > 0.02f) {
                 // A gap, then the ring: it reads on any picture, light or dark.

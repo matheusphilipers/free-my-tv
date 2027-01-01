@@ -60,6 +60,7 @@ jobs:
       - name: Walk through every screen
         run: |
           pip install -q pillow
+          which ffmpeg || { sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg > /dev/null; }
           # The emulator takes this key as allowed when it starts, so it has to be there before.
           mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
           adb start-server

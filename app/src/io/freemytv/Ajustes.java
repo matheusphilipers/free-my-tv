@@ -441,9 +441,9 @@ final class Ajustes {
         about(col, "O que toca primeiro quando um título ou canal tem mais de uma versão. Dá para trocar em “Fonte” a qualquer hora.");
         choice(col, "Áudio", new String[] {"Dublado", "Legendado"}, iptv.preferDubbed() ? 0 : 1, i -> iptv.setPreferDubbed(i == 0));
         choice(col, "Qualidade", new String[] {"Full HD (mais leve)", "4K"}, iptv.prefer4k() ? 1 : 0, i -> iptv.setPrefer4k(i == 1));
-        // Adult channels: hidden until turned on here (Ao vivo, the search and the mosaic leave them out).
+        // Adult channels and categories: hidden until turned on here (every tab, the search and the mosaic leave them out).
         boolean adult = a.getSharedPreferences("iptv", Context.MODE_PRIVATE).getBoolean("adult", false);
-        choice(col, "Canais adultos", new String[] {"Esconder", "Mostrar"}, adult ? 1 : 0, i -> Lineup.setAdult(a, i == 1));
+        choice(col, "Conteúdo adulto", new String[] {"Esconder", "Mostrar"}, adult ? 1 : 0, i -> Lineup.setAdult(a, i == 1));
     }
 
     // MARK: - Seu gosto, Streamings, Tela inicial (the full version)

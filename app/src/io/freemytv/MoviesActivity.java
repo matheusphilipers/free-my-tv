@@ -143,6 +143,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         Voice.resumed(this);
         movies.addListener(this);
         if (freshShow != null) freshShow.run();
+        if (browser != null) browser.update();
         Iptv.get(this).addListener(this);
         Iptv.get(this).refresh(false);
         movies.refreshHome(false);
@@ -1131,7 +1132,8 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         private final List<String[]> cats = new ArrayList<>();
         private List<Iptv.Version> items = new ArrayList<>();
         private String shown;      // the category on the right (its key)
-        private int asked, generation = -1;
+        private int asked, generation = -1, changes = -1, shelves;   // `shelves`: how many shortcuts come before the categories
+        private final java.util.Map<String, org.json.JSONObject> left = new java.util.HashMap<>();   // left in the middle, by list:item
         private boolean many;      // more than one list: each title says which one it's from
         private final Cells.Names names = new Cells.Names(ui) {
             @Override public String name(int i) { return cats.get(i)[1]; }
@@ -1144,11 +1146,26 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             @Override String badge(int i) { return items.get(i).quality; }
             @Override String meta(int i) {
                 Iptv.Version v = items.get(i);
+                org.json.JSONObject o = Iptv.CONTINUE.equals(shown) ? left.get(v.tag()) : null;
+                if (o != null) {
+                    int[] n = PlayerActivity.Resume.episode(o);
+                    int min = Math.max(1, (o.optInt("dur") - o.optInt("pos")) / 60_000);
+                    return (n == null ? "" : "T" + n[0] + ":E" + n[1] + " · ") + "faltam " + min + " min";
+                }
                 StringBuilder b = new StringBuilder(v.year);
                 for (String x : new String[] {v.audio, many ? v.source.name : ""}) if (!x.isEmpty()) b.append(b.length() == 0 ? "" : " · ").append(x);
                 return b.toString();
             }
+            @Override float seen(int i) {
+                org.json.JSONObject o = left.get(items.get(i).tag());
+                return o == null || o.optInt("dur") <= 0 ? 0 : o.optInt("pos") / (float) o.optInt("dur");
+            }
             @Override public void open(int i) { openIptv(items.get(i)); }
+            @Override public boolean hold(int i) {
+                Iptv.Version v = items.get(i);
+                ChannelMenu.title(MoviesActivity.this, v, left.containsKey(v.tag()), () -> openIptv(v), () -> refresh());
+                return true;
+            }
             @Override public void focused(int i) { places.put(kind, new Object[] {shown, i}); }
         };
         final Grid rail = names.grid = new Grid(ui, 1, 340, 56, 0, 6, names).pad(0, 6, 40);
@@ -1175,11 +1192,24 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
 
         /** The lists changed (or the first look): the same category and title stay selected. */
         void update() {
-            if (generation == iptv.generation() && !cats.isEmpty()) return;
+            if (generation == iptv.generation() && changes == PlayerActivity.Resume.changes && !cats.isEmpty()) return;
+            refresh();
+        }
+
+        /** Reads it all again, keeping the category and the title under the remote. */
+        private void refresh() {
             generation = iptv.generation();
+            changes = PlayerActivity.Resume.changes;
+            left.clear();
+            for (org.json.JSONObject o : PlayerActivity.Resume.list(MoviesActivity.this, 200))
+                if (kind.equals(o.optString("kind")) && !left.containsKey(Iptv.resumeTag(o))) left.put(Iptv.resumeTag(o), o);
+            boolean inside = grid.isFocused();
             many = iptv.sources().size() > 1;
             cats.clear();
-            cats.addAll(iptv.mergedCategories(kind));
+            List<String[]> own = iptv.mergedCategories(kind);
+            if (!own.isEmpty()) cats.addAll(iptv.shelves(kind));
+            shelves = cats.size();
+            cats.addAll(own);
             names.changed();
             if (cats.isEmpty()) {
                 rail.items(0);
@@ -1192,10 +1222,14 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             Object[] was = places.get(kind);
             int at = 0;
             for (int i = 0; was != null && i < cats.size(); i++) if (cats.get(i)[0].equals(was[0])) at = i;
-            rail.items(cats.size());
+            rail.clear();
+            rail.section(null, null, shelves);
+            rail.section(shelves > 0 ? "Categorias" : null, null, cats.size() - shelves);
             rail.ready(at);
             names.picked = at;
             shown = null;
+            // The category went away (the last favourite, the last one to continue): the remote moves to the names.
+            if (inside && was != null && !cats.get(at)[0].equals(was[0])) rail.requestFocus();
             pick(at, 0);
         }
 
@@ -1203,7 +1237,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             @Override public void run() {
                 int ask = ++asked, at = names.picked;
                 String key = cats.get(at)[0];
-                fromLists(() -> iptv.mergedCategory(kind, key), list -> {
+                fromLists(() -> key.startsWith("*") ? iptv.shelf(kind, key) : iptv.mergedCategory(kind, key), list -> {
                     if (ask != asked || list == null) return;
                     boolean same = key.equals(shown);
                     shown = key;

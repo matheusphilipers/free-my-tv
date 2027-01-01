@@ -248,6 +248,8 @@ public final class Tests {
         film.raw = "2012 (2009)";
         film.year = "2009";
         same(Iptv.name(film), "2012", "a title that is a year stays");
+        for (String c : new String[] {"XXX", "Filmes +18", "ADULTOS [18+]", "⭐ Adulto"}) same(Iptv.adultCategory(c), true, "hidden: " + c);
+        for (String c : new String[] {"Ação", "Top 180", "Lançamentos 2018", "Jovem Adultério"}) same(Iptv.adultCategory(c), false, "shown: " + c);
         java.util.List<Iptv.Version> out = new java.util.ArrayList<>();
         java.util.Map<String, Integer> seen = new java.util.HashMap<>();
         for (int i = 0; i < 4; i++) {

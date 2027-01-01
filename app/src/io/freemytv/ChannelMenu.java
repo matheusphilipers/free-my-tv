@@ -57,6 +57,27 @@ final class ChannelMenu {
         s.open(first);
     }
 
+    /** The sheet for one of your lists' films or shows: open, favourite, and out of Continuar. */
+    static void title(Activity a, Iptv.Version v, boolean inContinue, Runnable open, Runnable changed) {
+        Iptv iptv = Iptv.get(a);
+        boolean show = v.kind.equals("tv"), fav = iptv.favourite(v);
+        Sheet s = new Sheet(a, show ? "SÉRIE" : "FILME", Iptv.name(v), (v.year.isEmpty() ? "" : v.year + " · ") + v.label() + " · " + v.source.name);
+        View first = s.item(show ? "☰   Ver episódios" : "▶   Assistir", "", () -> { s.close(); open.run(); });
+        s.item(fav ? "★   Tirar dos favoritos" : "☆   Favoritar", fav ? "Sai de ★ Favoritos" : "Fica em ★ Favoritos, no topo de " + (show ? "Séries" : "Filmes"), () -> {
+            iptv.toggleFavourite(v);
+            s.close();
+            TvUi.notice(a, fav ? "Tirado dos favoritos" : "Adicionado aos favoritos", false);
+            changed.run();
+        });
+        if (inContinue) s.item("✕   Tirar de Continuar", "Esquece onde você parou", () -> {
+            for (org.json.JSONObject o : PlayerActivity.Resume.list(a, 200))
+                if (v.kind.equals(o.optString("kind")) && v.tag().equals(Iptv.resumeTag(o))) PlayerActivity.Resume.finished(a, o.optString("key"));
+            s.close();
+            changed.run();
+        });
+        s.open(first);
+    }
+
     /** The channel's sources: OK plays from that one (and it comes first next time). `current`: the one playing, or -1. */
     static void sources(Activity a, String title, JSONArray alts, int current, Pick pick) {
         sources(a, title, "A que você escolher vira a primeira deste canal.", alts, current, pick);

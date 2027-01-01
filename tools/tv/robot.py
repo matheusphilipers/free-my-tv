@@ -131,6 +131,19 @@ def add_list(user, name):
     shot("lista-" + user)
 
 
+def moving():
+    """The picture changes by itself: the video is playing."""
+    def small(): return subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout[W * 4 * (H // 3):W * 4 * (H // 2)]
+    a = small(); time.sleep(1.2)
+    return a != small()
+
+
+# The film every made-up title plays: 6 minutes of a moving test pattern.
+os.makedirs("video", exist_ok=True)
+made = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=12", "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100",
+        "-t", "360", "-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "24", "-c:a", "aac", "-b:a", "48k"]
+subprocess.run(made + ["-movflags", "+faststart", "video/film.mp4"], check=True)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "video/film.mp4", "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-hls_time", "6", "-hls_list_size", "0", "video/tv.m3u8"], check=True)
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "server.py"), "8900"])
 try:
     sh("shell", "settings put secure user_setup_complete 1")

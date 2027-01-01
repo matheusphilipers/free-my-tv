@@ -1448,6 +1448,9 @@ public class PlayerActivity extends Activity implements Player.Listener {
     static final class Resume {
         static SharedPreferences prefs(Context c) { return c.getSharedPreferences("resume", Context.MODE_PRIVATE); }
 
+        /** Goes up when something was left in the middle or finished: screens that show it know to look again. */
+        static int changes;
+
         static int position(Context c, String key) {
             if (key == null) return 0;
             try { return new JSONObject(prefs(c).getString(key, "{}")).optInt("pos"); } catch (Exception e) { return 0; }
@@ -1460,6 +1463,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
                 // Nearly at the end: done, not "continue".
                 if (pos > dur - Math.min(5 * 60_000, dur / 10)) { finished(c, key); return; }
                 prefs(c).edit().putString(key, o.toString()).apply();
+                changes++;
             } catch (Exception ignored) {}
         }
 
@@ -1494,7 +1498,9 @@ public class PlayerActivity extends Activity implements Player.Listener {
         }
 
         static void finished(Context c, String key) {
-            if (key != null) prefs(c).edit().remove(key).apply();
+            if (key == null) return;
+            prefs(c).edit().remove(key).apply();
+            changes++;
         }
 
         /** Up to `max` items, newest first: each JSON with key added. */

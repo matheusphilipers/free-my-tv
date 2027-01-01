@@ -54,7 +54,7 @@ final class Grid extends View implements Img.Listener {
     private float y, target, bottom;
     private long lastDraw;
     private final boolean still = Lite.on();   // light mode: the selection jumps, nothing grows
-    private final TextPaint title, note;
+    private final TextPaint title, note;   // of the sections
     /** Where ◀ on the first column, ▶ on the last and ▲ on the first line lead (null: the arrows look for what's beside). */
     Runnable left, right, up;
 
