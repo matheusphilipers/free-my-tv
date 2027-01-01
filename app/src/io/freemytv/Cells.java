@@ -16,7 +16,7 @@ final class Cells {
     /** Posters with a name and a line under it: your lists' films and shows, Descobrir's titles. */
     abstract static class Posters implements Grid.Cells {
         /** The height of an item as wide as `w`: the picture (2:3), then the two lines. */
-        static float tall(float w) { return w * 1.5f + 58; }
+        static float tall(float w) { return w * 1.5f + 66; }
 
         private final TvUi ui;
         private final Grid.Cut cut = new Grid.Cut();
@@ -42,10 +42,10 @@ final class Cells {
         @Override public void draw(Canvas c, int i, float w, float full, float f) {
             float k = ui.k, h = w * 1.5f, rad = 16 * k;
             if (name == null) {
-                name = grid.paint(18, Ui.semibold, ui.ink);
-                sub = grid.paint(15, Ui.medium, ui.dim);
-                tag = grid.paint(13, Ui.semibold, 0xFFFFFFFF);
-                blank = grid.paint(18, Ui.semibold, ui.dim);
+                name = grid.paint(21, Ui.semibold, ui.ink);
+                sub = grid.paint(18, Ui.medium, ui.dim);
+                tag = grid.paint(16, Ui.semibold, 0xFFFFFFFF);
+                blank = grid.paint(20, Ui.semibold, ui.dim);
             }
             // Names take work to clean: made once for each item, then kept with the cut text.
             String title = cut.had(i, 0);
@@ -53,9 +53,11 @@ final class Cells {
             String meta = cut.had(i, 1);
             if (meta == null) meta = cut.get(i, 1, meta(i), sub, w);
             name.setAlpha(still || f > 0.5f ? 255 : 225);
-            c.drawText(title, 0, h + 28 * k, name);
-            c.drawText(meta, 0, h + 50 * k, sub);
-            if (!still && f > 0) c.scale(1 + 0.07f * f, 1 + 0.07f * f, w / 2, h / 2);
+            // The selected picture grows; its name steps aside.
+            float down = (still ? 4 * k : h * 0.02f + 6 * k) * f;
+            c.drawText(title, 0, h + 30 * k + down, name);
+            c.drawText(meta, 0, h + 55 * k + down, sub);
+            if (!still && f > 0) c.scale(1 + 0.04f * f, 1 + 0.04f * f, w / 2, h / 2);
             String url = image(i);
             Bitmap b = grid.running() ? Img.ready(url) : Img.get(url, Math.round(w));
             if (b != null) {
@@ -74,18 +76,18 @@ final class Cells {
                 float bw = tag.measureText(badge) + 16 * k;
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xC7000000);
-                r.set(9 * k, 9 * k, 9 * k + bw, 33 * k);
+                r.set(9 * k, 9 * k, 9 * k + bw, 36 * k);
                 c.drawRoundRect(r, 7 * k, 7 * k, p);
-                c.drawText(badge, 17 * k, 21 * k + mid(tag), tag);
+                c.drawText(badge, 17 * k, 22.5f * k + mid(tag), tag);
             }
             String mark = mark(i);
             if (!mark.isEmpty()) {
                 float bw = tag.measureText(mark) + 16 * k;
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xFF7C5CFF);
-                r.set(9 * k, h - 33 * k, 9 * k + bw, h - 9 * k);
+                r.set(9 * k, h - 36 * k, 9 * k + bw, h - 9 * k);
                 c.drawRoundRect(r, 7 * k, 7 * k, p);
-                c.drawText(mark, 17 * k, h - 21 * k + mid(tag), tag);
+                c.drawText(mark, 17 * k, h - 22.5f * k + mid(tag), tag);
             }
             if (f > 0.02f) {
                 // A gap, then the ring: it reads on any picture, light or dark.
@@ -117,8 +119,8 @@ final class Cells {
         @Override public void draw(Canvas c, int i, float w, float h, float f) {
             float k = ui.k, rad = 14 * k;
             if (text == null) {
-                text = grid.paint(21, Ui.semibold, ui.ink);
-                count = grid.paint(17, Ui.medium, ui.dim);
+                text = grid.paint(24, Ui.semibold, ui.ink);
+                count = grid.paint(20, Ui.medium, ui.dim);
             }
             boolean on = i == picked;
             r.set(0, 0, w, h);
@@ -169,8 +171,8 @@ final class Cells {
         @Override public void draw(Canvas c, int i, float w, float h, float f) {
             float k = ui.k, rad = 18 * k;
             if (name == null) {
-                name = grid.paint(20, Ui.semibold, ui.ink);
-                meta = grid.paint(15, Ui.medium, ui.dim);
+                name = grid.paint(23, Ui.semibold, ui.ink);
+                meta = grid.paint(18, Ui.medium, ui.dim);
                 star = grid.paint(22, Ui.semibold, TvUi.ACCENT);
             }
             Lineup.Channel ch = channel(i);
@@ -195,11 +197,11 @@ final class Cells {
             String s = cut.had(i, 0);
             if (s == null) s = cut.get(i, 0, ch.name, name, room);
             name.setColor(Ui.alpha(lit ? ui.focusText : ui.ink, a));
-            c.drawText(s, x, h / 2 - 4 * k, name);
+            c.drawText(s, x, h / 2 - 5 * k, name);
             s = cut.had(i, 1);
             if (s == null) s = cut.get(i, 1, ch.meta(), meta, room);
             meta.setColor(Ui.alpha(state == Lineup.LIVE ? 0xFFE5252A : lit ? 0xFF55555A : ui.dim, a));
-            c.drawText(s, x, h / 2 + 22 * k, meta);
+            c.drawText(s, x, h / 2 + 24 * k, meta);
             if (!end.isEmpty()) {
                 star.setColor(t == null ? (lit ? 0xFFB36B00 : TvUi.ACCENT) : t.startsWith("✗") ? 0xFFFF6B6B : t.equals("…") ? ui.dim : 0xFF21A366);
                 star.setTextSize((t == null ? 22 : 17) * k);

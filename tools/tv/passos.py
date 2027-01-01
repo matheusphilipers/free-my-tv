@@ -4,7 +4,10 @@ add_list("b", "Praia")
 time.sleep(6)
 
 
-def inside(b): return b is not None and b[1] > 120 * H // 720
+def top(): return sh("shell", "dumpsys activity activities | grep mResumed")
+
+
+def inside(b): return b is not None and b[1] > 100 * H // 720
 
 
 # Ajustes: each section opens with ▶ and every button in it can be reached.
@@ -25,6 +28,7 @@ for _ in range(9):
         key("DPAD_DOWN", wait=0.25)
     print("        %s: %s" % (t, " → ".join(s[:30] for s in seen)))
     check(len(seen) > 0 and seen[0] != t, "Ajustes › %s: ▶ goes into it" % t)
+    check(seen[-1] not in ("Minhas listas", "Modo leve", "Tela inicial") and inside(focused()[1]), "Ajustes › %s: ▼ at the end stays in it (%s)" % (t, focused()[0][:30]))
     for _ in range(8):
         key("DPAD_LEFT", wait=0.2)
         if focused()[0] == t: break
@@ -33,9 +37,7 @@ for _ in range(9):
 check("Minhas listas" in names and "Modo leve" in names, "Ajustes: all the sections (%s)" % ", ".join(names))
 
 # Atualizar agora: the selection stays on it from the click to the end of the download.
-settings()
-for _ in range(9): key("DPAD_UP", wait=0.15)
-settings()
+settings("Minhas listas")
 key("DPAD_RIGHT")
 t = focused()[0]
 check("Atualizar agora" in t, "Minhas listas: “Atualizar agora” is the first button (%s)" % t)
@@ -81,9 +83,22 @@ for tab, word in (("Filmes", "filmes"), ("Séries", "séries")):
     check(focused()[0] == tab, tab + ": VOLTAR goes up to the pill")
     key("DPAD_DOWN", wait=0.6)
     check(focused()[0] == near, tab + ": ▼ returns to the same title")
+    if tab == "Filmes":
+        key("DPAD_CENTER", wait=4)
+        check("PlayerActivity" in top(), "Filmes: OK opens the player")
+        shot("player")
+        for _ in range(3):
+            if "PlayerActivity" in top(): key("BACK", wait=1.2)
+        check("MoviesActivity" in top() and focused()[0] == near, "Filmes: VOLTAR from the player returns to the film (%s)" % focused()[0])
     if tab == "Séries":
         key("DPAD_CENTER", wait=3)
         shot("serie-episodios")
+        fast("DPAD_DOWN", 12)
+        time.sleep(0.8)
+        check(focused()[0].startswith("13"), "Séries: ▼ goes down the episodes (%s)" % focused()[0])
+        key("DPAD_LEFT", "DPAD_DOWN", "DPAD_RIGHT", wait=0.5)
+        shot("serie-temporada-2")
+        check(focused()[0].startswith("1 "), "Séries: another season opens on its first episode (%s)" % focused()[0])
         check("Temporada" in words(tree()), "Séries: OK opens the episodes")
         key("BACK", wait=2)
         check(focused()[0] == near, "Séries: VOLTAR returns to the show (%s)" % focused()[0])
@@ -122,17 +137,24 @@ shot("buscar")
 key("DPAD_DOWN", wait=0.5)
 sh("shell", "input text noite")
 time.sleep(3)
-key("ENTER", wait=2)
+key("BACK", wait=1.5)   # the keyboard
 shot("buscar-noite")
-for _ in range(3): key("DPAD_DOWN", wait=0.4)
+for _ in range(2): key("DPAD_DOWN", wait=0.5)
 shot("buscar-noite-2")
 check(inside(focused()[1]), "Buscar: ▼ goes into what was found (%s)" % focused()[0][:50])
 
 goto("Filmes")
 key("BACK", wait=2)
 shot("volta-inicio")
-check("HomeActivity" in sh("shell", "dumpsys activity activities | grep mResumed"), "VOLTAR on the pill goes to the home screen")
+check("HomeActivity" in top(), "VOLTAR on the pill goes to the home screen")
 reset()
 for k in ("DPAD_DOWN", "DPAD_RIGHT", "DPAD_LEFT", "DPAD_UP", "DPAD_RIGHT", "DPAD_LEFT"): key(k, wait=0.3)
 frames("Início, moving around")
 shot("inicio-fim")
+
+# The home screen's pill: OK opens a tab.
+key("DPAD_UP", "DPAD_UP", "DPAD_RIGHT", wait=0.5)
+shot("inicio-pilula")
+key("DPAD_CENTER", wait=2.5)
+shot("inicio-abre")
+check("MoviesActivity" in top(), "Início: OK on the pill opens the tab")

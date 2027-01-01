@@ -1137,7 +1137,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
             chanList.addView(r, ui.margins(MATCH, ui.px(70), 0, 0, 0, 6));
             if (i == channel) current = r;
         }
-        chanList.addView(ui.text("OK assiste  ·  segure OK: fonte, favoritar, mosaico", 15, Ui.medium, 0x66FFFFFF), ui.margins(WRAP, WRAP, 8, 12, 0, 0));
+        chanList.addView(ui.text(Lite.on() ? "OK assiste  ·  segure OK: fonte, favoritar" : "OK assiste  ·  segure OK: fonte, favoritar, mosaico", 15, Ui.medium, 0x66FFFFFF), ui.margins(WRAP, WRAP, 8, 12, 0, 0));
         chanScroll.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hide);
         View f = current;

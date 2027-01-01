@@ -142,6 +142,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         super.onResume();
         Voice.resumed(this);
         movies.addListener(this);
+        if (freshShow != null) freshShow.run();
         Iptv.get(this).addListener(this);
         Iptv.get(this).refresh(false);
         movies.refreshHome(false);
@@ -307,6 +308,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         if (settings != null) { settings.destroy(); settings = null; }
         browser = null;
         enter = lastInside = null;
+        freshShow = null;
         if (!Iptv.get(this).connected() && (tab == T_LIVE || tab == T_IPTV_MOVIES || tab == T_IPTV_SHOWS)) {
             LinearLayout empty = ui.column();
             empty.setGravity(Gravity.CENTER);
@@ -583,7 +585,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             }
             @Override public void open(int i) { TvUi.open(MoviesActivity.this, found.get(i)); }
         };
-        private final Grid grid = posters.grid = new Grid(ui, 6, 188, Cells.Posters.tall(188), 24, 26, posters).pad(12, 14, 40);
+        private final Grid grid = posters.grid = new Grid(ui, 6, 188, Cells.Posters.tall(188), 24, 26, posters).pad(12, 20, 40);
         private final TextView count = ui.text("", 30, Ui.semibold, ui.ink), summary = ui.text("", 21, Ui.medium, ui.dim);
         private String kind = "movie", sort = "popularity.desc";
         private int min = 7;
@@ -876,18 +878,19 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         e.setText(value);
         e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24 * ui.k);
         e.setTypeface(Ui.medium);
-        e.setTextColor(0xFF1C1C1E);
-        e.setHintTextColor(0xFF8E8E93);
         e.setPadding(ui.px(22), 0, ui.px(22), 0);
         e.setInputType(password ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI
                         | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);   // the keyboard mustn't "fix" a user name
-        GradientDrawable normal = TvUi.round(0xFFFFFFFF, 16 * ui.k);
-        normal.setStroke(ui.px(2), 0x14000000);
-        GradientDrawable focused = TvUi.round(0xFFFFFFFF, 16 * ui.k);
-        focused.setStroke(ui.px(4), TvUi.ACCENT);
-        e.setBackground(normal);
-        e.setOnFocusChangeListener((v, f) -> e.setBackground(f ? focused : normal));
+        GradientDrawable rest = TvUi.round(ui.chip, 16 * ui.k), on = TvUi.round(ui.focus, 16 * ui.k);
+        rest.setStroke(ui.px(1.5f), ui.panelLine);
+        View.OnFocusChangeListener look = (v, f) -> {
+            e.setBackground(f ? on : rest);
+            e.setTextColor(f ? ui.focusText : ui.ink);
+            e.setHintTextColor(f ? Ui.alpha(ui.focusText, 0.55f) : ui.dim);
+        };
+        look.onFocusChange(e, false);
+        e.setOnFocusChangeListener(look);
         return e;
     }
 
@@ -902,12 +905,13 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             return;
         }
         if (v.tmdb > 0) { TvUi.open(this, v.kind, v.tmdb); return; }
+        if (v.kind.equals("tv") && Lite.tmdbKey().isEmpty()) { openShow(v); return; }
         TvUi.notice(this, "Procurando…", false);
         String name = v.title.isEmpty() ? Iptv.display(v) : v.title;
         movies.run(() -> movies.search(v.kind, name, v.year), id -> {
             if (id != null && id > 0) TvUi.open(this, v.kind, id);
             else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
-            else TvUi.notice(this, "Não achei essa série no TMDB.", true);
+            else openShow(v);   // not in the catalog: its episodes, straight from the list
         });
     }
 
@@ -925,7 +929,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         content.removeAllViews();
         LinearLayout col = ui.column();
         col.addView(ui.line(Iptv.display(wanted), 34, Ui.semibold, ui.ink, 1));
-        TextView wait = ui.text("Carregando episódios…", 22, Ui.medium, ui.dim);
+        TextView wait = ui.text("Carregando episódios…", 24, Ui.medium, ui.dim);
         col.addView(wait, ui.margins(WRAP, WRAP, 0, 16, 0, 0));
         content.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
         List<Iptv.Version> same = known == null ? new ArrayList<>() : known;
@@ -962,62 +966,93 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                 return;
             }
             // Where each episode was left, in any of the lists: season:number → its key.
-            java.util.Map<String, String> left = new java.util.HashMap<>();
+            java.util.Map<String, String> left = new java.util.LinkedHashMap<>();
             for (org.json.JSONObject o : PlayerActivity.Resume.list(this, 100)) {
                 String k = o.optString("key");
                 int[] n = PlayerActivity.Resume.episode(o);
                 for (Iptv.Version x : same) if (n != null && k.startsWith(Iptv.keyOf(x)) && !left.containsKey(n[0] + ":" + n[1])) left.put(n[0] + ":" + n[1], k);
             }
-            col.removeView(wait);
-            java.util.TreeMap<Integer, List<Iptv.Episode>> seasons = new java.util.TreeMap<>();
-            for (Iptv.Episode e : list) {
-                List<Iptv.Episode> l = seasons.get(e.season);
-                if (l == null) seasons.put(e.season, l = new ArrayList<>());
-                l.add(e);
-            }
-            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
-            hs.setHorizontalScrollBarEnabled(false);
-            LinearLayout tabsRow = ui.row();
-            hs.addView(tabsRow);
-            if (fonte != null) col.addView(fonte, ui.margins(WRAP, WRAP, 0, 18, 0, 0));
-            col.addView(hs, ui.margins(MATCH, WRAP, 0, 22, 0, 16));
-            ScrollView scroll = new ScrollView(this);
-            scroll.setVerticalScrollBarEnabled(false);
-            scroll.setClipToPadding(false);
-            scroll.setPadding(0, ui.px(6), 0, ui.px(60));
-            LinearLayout eps = ui.column();
-            scroll.addView(eps);
-            col.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
-            List<TvUi.Chip> chips = new ArrayList<>();
-            for (int season : seasons.keySet()) {
-                TvUi.Chip c = ui.chip("Temporada " + season, chips.isEmpty(), null);
-                c.setOnClickListener(v -> {
-                    for (TvUi.Chip x : chips) x.set(x == c);
-                    fillShow(eps, show, seasons.get(season), left);
-                });
-                chips.add(c);
-                tabsRow.addView(c, ui.margins(WRAP, WRAP, 0, 0, 10, 0));
-            }
-            fillShow(eps, show, seasons.firstEntry().getValue(), left);
-            chips.get(0).requestFocus();
+            content.removeAllViews();
+            content.addView(showPage(show, list, left, fonte), new FrameLayout.LayoutParams(MATCH, MATCH));
+            enter.requestFocus();
         });
     }
 
-    private void fillShow(LinearLayout eps, Iptv.Version show, List<Iptv.Episode> list, java.util.Map<String, String> left) {
-        eps.removeAllViews();
-        String name = Iptv.display(show), prefix = Iptv.keyOf(show);
-        for (int i = 0; i < list.size(); i++) {
-            Iptv.Episode e = list.get(i);
-            String key = prefix + e.id, was = left.get(e.season + ":" + e.number);
-            org.json.JSONArray next = Iptv.after(list, i, name, prefix);
-            boolean seen = PlayerActivity.Resume.position(this, was == null ? key : was) > 0;
-            String label = "E" + e.number + (e.title.isEmpty() ? "" : "  ·  " + e.title) + (seen ? "  ·  continuar" : "");
-            TvUi.Chip c = ui.button(label, false, () -> {
-                PlayerActivity.Resume.move(this, was, key);   // left in another list: goes on from there
-                PlayerActivity.play(this, Iptv.episodeUrl(e), name, e.subtitle(), key, show.icon, "tv", 0, next, show.tag());
-            });
-            eps.addView(c, ui.margins(WRAP, WRAP, 0, 0, 0, 12));
-        }
+    /** Back from the player: an episode left in the middle says so. */
+    private Runnable freshShow;
+
+    /** Seasons on the left, episodes on the right; it opens on the episode you were watching. */
+    private View showPage(Iptv.Version show, List<Iptv.Episode> all, java.util.Map<String, String> left, TvUi.Chip fonte) {
+        String prefix = Iptv.keyOf(show), title = Iptv.display(show);
+        List<Integer> seasons = new ArrayList<>();
+        for (Iptv.Episode e : all) if (!seasons.contains(e.season)) seasons.add(e.season);
+        // Left in the middle most recently (the list comes newest first).
+        int[] on = null;
+        for (String k : left.keySet()) { on = new int[] {Integer.parseInt(k.split(":")[0]), Integer.parseInt(k.split(":")[1])}; break; }
+        List<Iptv.Episode> shown = new ArrayList<>();
+        java.util.Map<Integer, String> notes = new java.util.HashMap<>();
+        Grid[] both = new Grid[2];
+        Cells.Names episodes = new Cells.Names(ui) {
+            @Override public String name(int i) {
+                Iptv.Episode e = shown.get(i);
+                return e.number + "   " + (e.title.isEmpty() ? "Episódio " + e.number : e.title);
+            }
+            @Override String note(int i) {
+                String had = notes.get(i);
+                if (had != null) return had;
+                Iptv.Episode e = shown.get(i);
+                String was = left.get(e.season + ":" + e.number);
+                int at = PlayerActivity.Resume.position(MoviesActivity.this, was == null ? prefix + e.id : was);
+                String n = at > 0 ? "continuar" : e.seconds >= 60 ? e.seconds / 60 + " min" : "";
+                notes.put(i, n);
+                return n;
+            }
+            @Override public void open(int i) {
+                Iptv.Episode e = shown.get(i);
+                String key = prefix + e.id, was = left.get(e.season + ":" + e.number);
+                PlayerActivity.Resume.move(MoviesActivity.this, was, key);   // left in another list: goes on from there
+                PlayerActivity.play(MoviesActivity.this, Iptv.episodeUrl(e), title, e.subtitle(), key, show.icon, "tv", 0, Iptv.after(all, all.indexOf(e), title, prefix), show.tag());
+            }
+        };
+        Cells.Names names = new Cells.Names(ui) {
+            @Override public String name(int i) { return "Temporada " + seasons.get(i); }
+            @Override public void open(int i) { both[1].requestFocus(); }
+            @Override public void focused(int i) {
+                if (i == picked) return;
+                picked = i;
+                shown.clear();
+                notes.clear();
+                for (Iptv.Episode e : all) if (e.season == seasons.get(i)) shown.add(e);
+                episodes.changed();
+                both[1].items(shown.size());
+            }
+        };
+        Grid rail = both[0] = names.grid = new Grid(ui, 1, 340, 56, 0, 6, names).pad(0, 6, 40);
+        Grid grid = both[1] = episodes.grid = new Grid(ui, 1, 1360, 72, 0, 8, episodes).pad(12, 6, 40);
+        rail.items(seasons.size());
+        int season = on == null ? 0 : Math.max(0, seasons.indexOf(on[0]));
+        rail.ready(season);
+        names.focused(season);
+        for (int i = 0; on != null && i < shown.size(); i++) if (shown.get(i).season == on[0] && shown.get(i).number == on[1]) grid.ready(i);
+        rail.right = grid::requestFocus;
+        grid.left = rail::requestFocus;
+        rail.up = grid.up = fonte == null ? this::toPill : () -> fonte.requestFocus();
+        LinearLayout page = ui.column();
+        LinearLayout head = ui.row();
+        TextView name = ui.line(title, 36, Ui.semibold, ui.ink, 1);
+        name.setMaxWidth(ui.px(1150));
+        head.addView(name);
+        if (fonte != null) head.addView(fonte, ui.margins(WRAP, WRAP, 28, 0, 0, 0));
+        page.addView(head, ui.margins(MATCH, ui.px(56), 0, 0, 0, 18));
+        LinearLayout body = ui.row();
+        body.setGravity(Gravity.TOP);
+        body.addView(rail, ui.margins(ui.px(340), MATCH, 0, 0, 32, 0));
+        body.addView(grid, new LinearLayout.LayoutParams(0, MATCH, 1));
+        page.addView(body, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        freshShow = () -> { notes.clear(); grid.invalidate(); };
+        enter = grid;
+        lastInside = null;
+        return page;
     }
 
     @Override public void onBackPressed() {
@@ -1066,9 +1101,9 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         });
         pic.setOnClickListener(x -> openIptv(v));
         box.addView(pic, TvUi.lp(w, Math.round(w * 1.5f)));
-        box.addView(ui.line(Iptv.display(v), 18, Ui.semibold, ui.ink, 1), ui.margins(w, WRAP, 0, 10, 0, 0));
+        box.addView(ui.line(Iptv.name(v), 20, Ui.semibold, ui.ink, 1), ui.margins(w, WRAP, 0, 10, 0, 0));
         String meta = v.audio + (showSource ? (v.audio.isEmpty() ? "" : " · ") + v.source.name : "");
-        box.addView(ui.line(meta, 15, Ui.medium, ui.dim, 1), ui.margins(w, WRAP, 0, 3, 0, 0));
+        box.addView(ui.line(meta, 17, Ui.medium, ui.dim, 1), ui.margins(w, WRAP, 0, 3, 0, 0));
         return box;
     }
 
@@ -1104,18 +1139,20 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             @Override public void focused(int i) { pick(i, 160); }
         };
         private final Cells.Posters posters = new Cells.Posters(ui) {
-            @Override public String name(int i) { return Iptv.display(items.get(i)); }
+            @Override public String name(int i) { return Iptv.name(items.get(i)); }
             @Override String image(int i) { return items.get(i).icon; }
             @Override String badge(int i) { return items.get(i).quality; }
             @Override String meta(int i) {
                 Iptv.Version v = items.get(i);
-                return v.audio + (many ? (v.audio.isEmpty() ? "" : " · ") + v.source.name : "");
+                StringBuilder b = new StringBuilder(v.year);
+                for (String x : new String[] {v.audio, many ? v.source.name : ""}) if (!x.isEmpty()) b.append(b.length() == 0 ? "" : " · ").append(x);
+                return b.toString();
             }
             @Override public void open(int i) { openIptv(items.get(i)); }
             @Override public void focused(int i) { places.put(kind, new Object[] {shown, i}); }
         };
-        final Grid rail = names.grid = new Grid(ui, 1, 340, 52, 0, 8, names).pad(0, 6, 40);
-        final Grid grid = posters.grid = new Grid(ui, 6, 205, Cells.Posters.tall(205), 26, 26, posters).pad(12, 14, 40);
+        final Grid rail = names.grid = new Grid(ui, 1, 340, 56, 0, 6, names).pad(0, 6, 40);
+        final Grid grid = posters.grid = new Grid(ui, 6, 205, Cells.Posters.tall(205), 26, 26, posters).pad(12, 20, 40);
 
         IptvBrowser(String kind) {
             this.kind = kind;
@@ -1173,7 +1210,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                     items = list;
                     posters.changed();
                     title.setText(cats.get(at)[1]);
-                    count.setText(list.size() + (kind.equals("tv") ? (list.size() == 1 ? " série" : " séries") : list.size() == 1 ? " filme" : " filmes"));
+                    count.setText(String.format(Ui.locale(), "%,d", list.size()) + (kind.equals("tv") ? (list.size() == 1 ? " série" : " séries") : list.size() == 1 ? " filme" : " filmes"));
                     grid.items(list.size());
                     Object[] was = places.get(kind);
                     if (was != null && key.equals(was[0])) grid.ready((Integer) was[1]);
@@ -1648,6 +1685,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             }
             return true;
         }
+        if (settings != null && e.getAction() == android.view.KeyEvent.ACTION_DOWN && !Watch.isOpen(this) && settings.arrow(e.getKeyCode())) return true;
         if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == android.view.KeyEvent.ACTION_DOWN && !Watch.isOpen(this)) {
             View f = getCurrentFocus();
             if (f != null && !inContent(f) && inPage(f) && into()) return true;

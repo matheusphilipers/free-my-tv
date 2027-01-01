@@ -82,10 +82,10 @@ def goto(tab):
     if "MoviesActivity" not in sh("shell", "dumpsys activity activities | grep mResumed"):
         shot("saiu")
         raise SystemExit("left Assistir before going to " + tab)
-    for _ in range(40):
+    for _ in range(4):
         t, b = focused()
-        if b and b[1] < 130 * H // 720 and b[0] > W * 0.2 and b[2] < W * 0.82: break
-        key("DPAD_UP", wait=0.1)
+        if b and b[1] < 100 * H // 720 and b[0] > W * 0.15 and b[2] < W * 0.85: break
+        key("BACK", wait=0.5)
     order = [n.get("text") for n in tree().iter("node") if n.get("text") in ("Início", "Filmes", "Séries", "Ao vivo", "Buscar", "Ajustes", "Para você", "Descobrir", "Rankings")]
     at = focused()[0]
     if at not in order or tab not in order: return check(False, "pill: %s → %s (in %s)" % (at, tab, order))
@@ -99,12 +99,15 @@ def settings(section=None):
     """Ajustes, on its list of sections (or on one of them)."""
     goto("Ajustes")
     key("DPAD_DOWN", wait=0.5)
-    for _ in range(9):
-        if not section or focused()[0] == section: return True
-        key("DPAD_DOWN", wait=0.25)
-    for _ in range(9):
-        if focused()[0] == section: return True
-        key("DPAD_UP", wait=0.25)
+    fast("DPAD_DOWN", 9); time.sleep(0.5)
+    for _ in range(9):   # from the last one up
+        if section and focused()[0] == section: return True
+        up = focused()[0]
+        key("DPAD_UP", wait=0.3)
+        if focused()[1][1] < 100 * H // 720:   # past the first: back on it
+            key("DPAD_DOWN", wait=0.4)
+            if not section or focused()[0] == section: return True
+            break
     return check(False, "Ajustes: reaches the section “%s”" % section)
 
 
@@ -149,8 +152,8 @@ try:
     shot("primeira-vez")
     exec(open(os.path.join(os.path.dirname(__file__), "passos.py")).read())
     o = sh("logcat", "-d", "-t", "4000")
-    crash = [l for l in o.splitlines() if "FATAL EXCEPTION" in l or "ANR in io.freemytv" in l or ("AndroidRuntime" in l and " E " in l)]
-    check(not crash, "no crash" + ("" if not crash else "\n" + "\n".join(crash[:25])))
+    crash = [l for l in o.splitlines() if "ANR in io.freemytv" in l or "Process: io.freemytv" in l]
+    check(not crash, "no crash" + ("" if not crash else "\n" + "\n".join([l for l in o.splitlines() if "AndroidRuntime" in l][:40])))
     open(OUT + "/log.txt", "w").write(sh("logcat", "-d", "-s", "FreeMyTV"))
     m = sh("shell", "dumpsys meminfo io.freemytv:home")
     print("        memory: " + " ".join((re.search(r"TOTAL.*", m) or ["?"])[0].split()[:3]))

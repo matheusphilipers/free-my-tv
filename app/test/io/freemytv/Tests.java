@@ -239,6 +239,24 @@ public final class Tests {
 
     // Titles found by name across lists: the decorations come off.
     private static void names() {
+        Iptv.Version film = new Iptv.Version();
+        film.year = "2022";
+        for (String raw : new String[] {"Batman (2022) [4K]", "Batman - 2022", "BR | Batman (2022) DUBLADO"}) {
+            film.raw = raw;
+            same(Iptv.name(film), "Batman", "the name without the year: " + raw);
+        }
+        film.raw = "2012 (2009)";
+        film.year = "2009";
+        same(Iptv.name(film), "2012", "a title that is a year stays");
+        java.util.List<Iptv.Version> out = new java.util.ArrayList<>();
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < 4; i++) {
+            Iptv.Version v = new Iptv.Version();
+            v.title = i == 2 ? "outro" : "mesmo";
+            v.score = i;
+            Iptv.once(out, seen, v);
+        }
+        same(out.size() + ":" + out.get(0).score + ":" + out.get(1).title, "2:3:outro", "each title once, in its place, the best copy");
         same(Iptv.normalize("Batman: O Cavaleiro das Trevas (2008) [4K]"), "batman o cavaleiro das trevas", "movie name");
         same(Iptv.normalize("Duna - Parte Dois DUBLADO FHD"), "duna parte dois", "tags out");
         same(Iptv.categoryLabel("✨ •NETFLIX"), "NETFLIX", "category label");

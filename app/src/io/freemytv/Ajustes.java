@@ -4,9 +4,10 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.FocusFinder;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -129,6 +130,32 @@ final class Ajustes {
         lines();
     }
 
+    /**
+     * The arrows inside a section stay in it: ▼ on the last button only shows what's left of the page, ▲ on the first
+     * goes up to the pill, ◀ on the first of a line returns to the sections. True if there was nothing more to do.
+     */
+    boolean arrow(int key) {
+        View f = right.findFocus();
+        if (f == null) return false;
+        int dir = key == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : key == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                : key == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : key == KeyEvent.KEYCODE_DPAD_RIGHT ? View.FOCUS_RIGHT : 0;
+        if (dir == 0) return false;
+        if (f instanceof EditText && (dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT)) {   // along what's typed first
+            int at = ((EditText) f).getSelectionStart();
+            if (dir == View.FOCUS_LEFT ? at > 0 : at < ((EditText) f).length()) return false;
+        }
+        View next = FocusFinder.getInstance().findNextFocus(right, f, dir);
+        if (next != null) { next.requestFocus(); return true; }
+        ScrollView s = (ScrollView) right.getChildAt(0);
+        if (dir == View.FOCUS_DOWN) s.smoothScrollBy(0, ui.px(400));
+        else if (dir == View.FOCUS_LEFT) rail.requestFocus();
+        else if (dir == View.FOCUS_UP) {
+            s.smoothScrollTo(0, 0);
+            a.toPill();
+        }
+        return true;
+    }
+
     /** ▶: the section's first button. */
     private void enter() {
         ScrollView s = built.get(sections.get(names.picked));
@@ -139,6 +166,7 @@ final class Ajustes {
         ScrollView s = new ScrollView(a);
         s.setVerticalScrollBarEnabled(false);
         s.setClipToPadding(false);
+        s.setClipChildren(false);   // a focused button grows past the edge
         s.setPadding(ui.px(12), 0, ui.px(12), ui.px(60));
         LinearLayout col = ui.column();
         col.addView(ui.text(NAMES[id], 36, Ui.semibold, ui.ink), ui.margins(WRAP, WRAP, 0, 6, 0, 0));
@@ -158,13 +186,13 @@ final class Ajustes {
     // MARK: - Pieces
 
     private void about(LinearLayout col, String text) {
-        TextView t = ui.text(text, 20, Ui.medium, ui.dim);
+        TextView t = ui.text(text, 23, Ui.medium, ui.dim);
         t.setLineSpacing(ui.px(6), 1);
         col.addView(t, ui.margins(ui.px(1100), WRAP, 0, 10, 0, 10));
     }
 
     private void label(LinearLayout col, String text) {
-        col.addView(ui.text(text, 19, Ui.semibold, ui.dim), ui.margins(WRAP, WRAP, 0, 22, 0, 14));
+        col.addView(ui.text(text, 22, Ui.semibold, ui.dim), ui.margins(WRAP, WRAP, 0, 22, 0, 14));
     }
 
     interface Pick { void at(int i); }
@@ -176,7 +204,7 @@ final class Ajustes {
         List<TvUi.Chip> chips = new ArrayList<>();
         for (int i = 0; i < options.length; i++) {
             final int k = i;
-            TvUi.Chip c = ui.new Chip(options[i], 22, i == now);
+            TvUi.Chip c = ui.new Chip(options[i], 24, i == now);
             c.setOnClickListener(v -> {
                 for (int j = 0; j < chips.size(); j++) chips.get(j).set(j == k);
                 pick.at(k);
@@ -218,7 +246,7 @@ final class Ajustes {
             box.setPadding(ui.px(28), ui.px(24), ui.px(28), ui.px(26));
             box.setBackground(TvUi.round(ui.panel, 22 * ui.k));
             box.addView(ui.text(src.name, 28, Ui.semibold, ui.ink));
-            TextView line = ui.text("", 20, Ui.medium, ui.dim);
+            TextView line = ui.text("", 23, Ui.medium, ui.dim);
             states.put(src.id, line);
             box.addView(line, ui.margins(MATCH, WRAP, 0, 10, 0, 20));
             LinearLayout r = ui.row();
@@ -392,7 +420,7 @@ final class Ajustes {
                 a.listAdded();
             });
         });
-        col.addView(connect);
+        col.addView(connect, ui.margins(WRAP, WRAP, 0, 0, 0, 0));
         col.addView(state, ui.margins(ui.px(1100), WRAP, 0, 14, 0, 0));
     }
 
@@ -432,7 +460,7 @@ final class Ajustes {
         List<TvUi.Chip> chips = new ArrayList<>();
         for (String[] g : Movies.GENRES) {
             String key = g[0];
-            TvUi.Chip c = ui.new Chip(ranked(key, favs), 22, favs.contains(key));
+            TvUi.Chip c = ui.new Chip(ranked(key, favs), 24, favs.contains(key));
             c.setOnClickListener(v -> {
                 if (favs.contains(key)) favs.remove(key);
                 else if (favs.size() < 3) favs.add(key);
@@ -450,7 +478,7 @@ final class Ajustes {
         List<String> avoided = new ArrayList<>(movies.avoid());
         List<TvUi.Chip> no = new ArrayList<>();
         for (String key : new String[] {"terror", "romance", "animacao", "documentario", "reality", "infantil", "guerra", "familia"}) {
-            TvUi.Chip c = ui.new Chip(Movies.genreName(key), 22, avoided.contains(key));
+            TvUi.Chip c = ui.new Chip(Movies.genreName(key), 24, avoided.contains(key));
             c.setOnClickListener(v -> {
                 if (avoided.contains(key)) avoided.remove(key); else avoided.add(key);
                 c.set(avoided.contains(key));
@@ -468,7 +496,7 @@ final class Ajustes {
         List<TvUi.Chip> chips = new ArrayList<>();
         for (Object[] s : Movies.SERVICES) {
             String name = (String) s[0];
-            TvUi.Chip c = ui.new Chip(name, 22, mine.contains(name));
+            TvUi.Chip c = ui.new Chip(name, 24, mine.contains(name));
             c.setOnClickListener(v -> {
                 if (mine.contains(name)) mine.remove(name); else mine.add(name);
                 c.set(mine.contains(name));
@@ -511,8 +539,8 @@ final class Ajustes {
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(TvUi.round(ui.chip, 12 * ui.k));
         r.addView(badge, TvUi.lp(ui.px(42), ui.px(42)));
-        r.addView(ui.text(title, 21, Ui.semibold, ui.ink), ui.margins(WRAP, WRAP, 18, 0, 14, 0));
-        r.addView(ui.text(sub, 18, Ui.medium, ui.dim));
+        r.addView(ui.text(title, 24, Ui.semibold, ui.ink), ui.margins(WRAP, WRAP, 18, 0, 14, 0));
+        r.addView(ui.text(sub, 21, Ui.medium, ui.dim));
         return r;
     }
 

@@ -67,7 +67,7 @@ final class LivePanel {
         body.setGravity(Gravity.TOP);
         view.addView(body, new FrameLayout.LayoutParams(MATCH, MATCH));
         // How many screens each list allows and how many the provider sees in use (most refusals come from this).
-        screens = ui.text("", 17, Ui.semibold, TvUi.ACCENT);
+        screens = ui.text("", 20, Ui.semibold, TvUi.ACCENT);
         for (Iptv.Source src : iptv.sources()) {
             Movies.get(a).run(() -> Iptv.check(src), s -> {
                 if (s == null || s.maxConnections == 0) return;
@@ -93,7 +93,7 @@ final class LivePanel {
                 if (e.folds == null) select(e.id, 160);
             }
         };
-        rail = names.grid = new Grid(ui, 1, 340, 52, 0, 8, names).pad(0, 6, 40);
+        rail = names.grid = new Grid(ui, 1, 340, 56, 0, 6, names).pad(0, 6, 40);
         cells = new Cells.Channels(ui) {
             @Override Lineup.Channel channel(int i) { return channels.get(i); }
             @Override boolean favourite(Lineup.Channel ch) { return favourites.contains(ch.key); }
@@ -102,7 +102,7 @@ final class LivePanel {
             @Override public boolean hold(int i) { menu(); return true; }
             @Override public void focused(int i) { showGuide(channels.get(i)); }
         };
-        grid = cells.grid = new Grid(ui, 2, 458, 92, 12, 12, cells).pad(4, 6, 40);
+        grid = cells.grid = new Grid(ui, 2, 458, 98, 12, 12, cells).pad(4, 6, 40);
         searchBox = searchBox();
         rail.up = () -> searchBox.requestFocus();
         rail.right = this::enter;
@@ -120,14 +120,14 @@ final class LivePanel {
         guide.setPadding(ui.px(28), ui.px(28), ui.px(28), ui.px(28));
         guide.setBackground(TvUi.round(ui.panel, 26 * ui.k));
         guideTitle = ui.line("", 28, Ui.semibold, ui.ink, 2);
-        guideNow = ui.text("Escolha um canal para ver o que está passando.", 20, Ui.medium, ui.dim);
+        guideNow = ui.text("Escolha um canal para ver o que está passando.", 23, Ui.medium, ui.dim);
         guideNow.setLineSpacing(ui.px(8), 1f);
-        guideSource = ui.text("", 17, Ui.semibold, ui.dim);
-        guide.addView(ui.text("AGORA NO CANAL", 15, Ui.semibold, ui.faint));
+        guideSource = ui.text("", 20, Ui.semibold, ui.dim);
+        guide.addView(ui.text("AGORA NO CANAL", 18, Ui.semibold, ui.faint));
         guide.addView(guideTitle, ui.margins(MATCH, WRAP, 0, 12, 0, 0));
         guide.addView(guideNow, ui.margins(MATCH, WRAP, 0, 16, 0, 0));
         guide.addView(guideSource, ui.margins(MATCH, WRAP, 0, 22, 0, 0));
-        TextView hold = ui.text("Segure OK num canal para escolher a fonte, favoritar ou pôr no mosaico.", 16, Ui.medium, ui.faint);
+        TextView hold = ui.text("Segure OK num canal para escolher a fonte, favoritar ou pôr no mosaico.", 19, Ui.medium, ui.faint);
         if (Lite.on()) hold.setText("Segure OK num canal para escolher a fonte ou favoritar.");
         guide.addView(hold, ui.margins(MATCH, WRAP, 0, 18, 0, 0));
         guide.addView(screens, ui.margins(MATCH, WRAP, 0, 14, 0, 0));
@@ -232,7 +232,7 @@ final class LivePanel {
         search.setSingleLine(true);
         search.setHint("Buscar canal");
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
-        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 21 * ui.k);
+        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24 * ui.k);
         search.setTypeface(Ui.medium);
         search.setPadding(ui.px(20), 0, ui.px(20), 0);
         GradientDrawable rest = TvUi.round(ui.chip, 14 * ui.k), on = TvUi.round(ui.focus, 14 * ui.k);

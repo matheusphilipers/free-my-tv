@@ -1028,6 +1028,14 @@ final class Iptv {
         else if (v.score > out.get(at).score) out.set(at, v);
     }
 
+    /** The name alone, when the year goes somewhere else: "Batman (2022) [4K]" → "Batman". */
+    static String name(Version v) {
+        String s = display(v);
+        if (v.year.isEmpty()) return s;
+        String t = s.replace("(" + v.year + ")", "").replaceAll("[\\s\\-–]+" + v.year + "$", "").trim();
+        return t.isEmpty() ? s : t;
+    }
+
     /** "Batman (2022) [4K]" → "Batman (2022)" for showing. */
     static String display(Version v) {
         String s = PREFIX.matcher(v.raw).replaceFirst("");

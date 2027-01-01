@@ -50,7 +50,7 @@ final class ChannelMenu {
             TvUi.notice(a, lineup.favourite(ch) ? "Adicionado aos favoritos" : "Tirado dos favoritos", false);
             if (changed != null) changed.run();
         });
-        s.item("▦   Adicionar ao mosaico", "Assista até 4 canais ao mesmo tempo", () -> {
+        if (!Lite.on()) s.item("▦   Adicionar ao mosaico", "Assista até 4 canais ao mesmo tempo", () -> {
             s.close();
             MultiActivity.add(a, ch.key);
         });
@@ -145,7 +145,10 @@ final class ChannelMenu {
             return r;
         }
 
+        private View before;   // what the remote was on: it goes back there
+
         void open(View first) {
+            before = a.getCurrentFocus();
             content.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
             View sheet = shade.getChildAt(0);
             sheet.setTranslationX(width);
@@ -154,7 +157,11 @@ final class ChannelMenu {
             if (first != null) first.post(first::requestFocus);
         }
 
-        void close() { if (shade.getParent() != null) content.removeView(shade); }
+        void close() {
+            if (shade.getParent() == null) return;
+            if (before != null && before.isAttachedToWindow()) before.requestFocus();   // first: a removed view's focus goes to the top of the screen
+            content.removeView(shade);
+        }
 
         /** BACK closes; the arrows stay inside the sheet (the screen under it mustn't take them). */
         private void keys(ViewGroup g) {
