@@ -59,6 +59,15 @@ public final class Tests {
         same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "3:300").get(1).tag(), "1:100", "the others keep their order");
         same(Iptv.pickedFirst(new java.util.ArrayList<>(l), "9:900").get(0).tag(), "1:100", "a removed list isn't chosen");
         same(Iptv.pickedFirst(new java.util.ArrayList<>(l), null).get(0).tag(), "1:100", "nothing chosen");
+        for (Iptv.Version v : l) { v.kind = "tv"; v.title = "dark"; }
+        check(Iptv.sameTitle(l.get(0), l.get(1)), "same name, no year");
+        l.get(0).year = "2017"; l.get(1).year = "1990";
+        check(!Iptv.sameTitle(l.get(0), l.get(1)) && Iptv.sameTitle(l.get(0), l.get(2)), "the year tells them apart when both have it");
+        l.get(0).tmdb = 5; l.get(1).tmdb = 5; l.get(2).tmdb = 6;
+        check(Iptv.sameTitle(l.get(0), l.get(1)) && !Iptv.sameTitle(l.get(0), l.get(2)), "the lists' TMDB number wins");
+        same(Iptv.keyOf(l.get(0)), "iptv:1:s100:", "a show's key");
+        l.get(0).kind = "movie";
+        same(Iptv.keyOf(l.get(0)), "iptv:1:100", "a film's key");
         l.get(0).quality = "Full HD";
         same(l.get(0).sourceLabel(), "Lista 1 · Full HD", "source label");
         same(l.get(1).sourceLabel(), "Lista 2", "source label without tags");

@@ -1209,7 +1209,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         if (Lite.on()) {
             // No TMDB pages: a movie plays, a show opens its seasons and episodes from the list.
             if (v.kind.equals("tv")) openShow(v);
-            else PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, "iptv:" + v.source.id + ":" + v.id, v.icon, "movie", 0, null);
+            else PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
             return;
         }
         if (v.tmdb > 0) { TvUi.open(this, v.kind, v.tmdb); return; }
@@ -1217,7 +1217,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
         String name = v.title.isEmpty() ? Iptv.display(v) : v.title;
         movies.run(() -> movies.search(v.kind, name, v.year), id -> {
             if (id != null && id > 0) TvUi.open(this, v.kind, id);
-            else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, "iptv:" + v.source.id + ":" + v.id, v.icon, "movie", 0, null);
+            else if (v.kind.equals("movie")) PlayerActivity.play(this, Iptv.movieUrl(v), Iptv.display(v), v.label() + " · " + v.source.name, Iptv.keyOf(v), v.icon, "movie", 0, null, v.tag());
             else TvUi.notice(this, "Não achei essa série no TMDB.", true);
         });
     }
@@ -1225,17 +1225,60 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
     /** Light mode's show page: seasons and episodes straight from the list, text only. Back returns to the grid. */
     private boolean showOpen;
 
-    private void openShow(Iptv.Version show) {
+    private int showLoads;
+
+    private void openShow(Iptv.Version show) { openShow(show, null, true); }
+
+    /** `same`: the show in all your lists (null: to be looked up); with `auto`, a list that doesn't answer gives way to the next. */
+    private void openShow(Iptv.Version wanted, List<Iptv.Version> known, boolean auto) {
         showOpen = true;
+        final int ask = ++showLoads;
         content.removeAllViews();
         LinearLayout col = ui.column();
-        col.addView(ui.line(Iptv.display(show), 34, Ui.semibold, ui.ink, 1));
+        col.addView(ui.line(Iptv.display(wanted), 34, Ui.semibold, ui.ink, 1));
         TextView wait = ui.text("Carregando episódios…", 22, Ui.medium, ui.dim);
         col.addView(wait, ui.margins(WRAP, WRAP, 0, 16, 0, 0));
         content.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
-        movies.run(() -> Iptv.get(this).episodes(show), list -> {
-            if (isFinishing() || !showOpen) return;
-            if (list == null || list.isEmpty()) { wait.setText("Não deu para carregar os episódios dessa série."); return; }
+        List<Iptv.Version> same = known == null ? new ArrayList<>() : known;
+        Iptv.Version[] at = {wanted};
+        movies.run(() -> {
+            Iptv iptv = Iptv.get(this);
+            if (known == null) {
+                same.addAll(iptv.alike(wanted));
+                if (!same.isEmpty()) at[0] = same.get(0);   // the source chosen for it before, or the best
+            }
+            List<Iptv.Episode> l = null;
+            int from = Math.max(0, same.indexOf(at[0]));
+            for (int k = from; l == null || l.isEmpty(); k++) {
+                if (k > from && (!auto || k >= same.size())) break;
+                if (k < same.size()) at[0] = same.get(k);
+                try { l = iptv.episodes(at[0]); } catch (Exception e) { l = null; }
+            }
+            return l == null ? new ArrayList<Iptv.Episode>() : l;
+        }, list -> {
+            if (isFinishing() || !showOpen || ask != showLoads) return;
+            Iptv.Version show = at[0];
+            TvUi.Chip fonte = null;
+            if (same.size() > 1) {
+                fonte = ui.chip("Fonte: " + show.source.name + "  ·  " + same.size() + " opções", false, null);
+                fonte.setOnClickListener(v -> ChannelMenu.sources(this, Iptv.display(show), "A que você escolher fica valendo para esta série.",
+                        ChannelMenu.labels(same), same.indexOf(show), k -> {
+                            Iptv.get(this).pick(same.get(k));
+                            openShow(same.get(k), same, false);
+                        }));
+            }
+            if (list == null || list.isEmpty()) {
+                wait.setText("“" + show.source.name + "” não mandou os episódios agora." + (fonte == null ? "" : " Escolha outra em Fonte."));
+                if (fonte != null) { col.addView(fonte, ui.margins(WRAP, WRAP, 0, 18, 0, 0)); fonte.requestFocus(); }
+                return;
+            }
+            // Where each episode was left, in any of the lists: season:number → its key.
+            java.util.Map<String, String> left = new java.util.HashMap<>();
+            for (org.json.JSONObject o : PlayerActivity.Resume.list(this, 100)) {
+                String k = o.optString("key");
+                int[] n = PlayerActivity.Resume.episode(o);
+                for (Iptv.Version x : same) if (n != null && k.startsWith(Iptv.keyOf(x)) && !left.containsKey(n[0] + ":" + n[1])) left.put(n[0] + ":" + n[1], k);
+            }
             col.removeView(wait);
             java.util.TreeMap<Integer, List<Iptv.Episode>> seasons = new java.util.TreeMap<>();
             for (Iptv.Episode e : list) {
@@ -1247,6 +1290,7 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
             hs.setHorizontalScrollBarEnabled(false);
             LinearLayout tabsRow = ui.row();
             hs.addView(tabsRow);
+            if (fonte != null) col.addView(fonte, ui.margins(WRAP, WRAP, 0, 18, 0, 0));
             col.addView(hs, ui.margins(MATCH, WRAP, 0, 22, 0, 16));
             ScrollView scroll = new ScrollView(this);
             scroll.setVerticalScrollBarEnabled(false);
@@ -1260,35 +1304,29 @@ public class MoviesActivity extends Activity implements Movies.Listener, Iptv.Li
                 TvUi.Chip c = ui.chip("Temporada " + season, chips.isEmpty(), null);
                 c.setOnClickListener(v -> {
                     for (TvUi.Chip x : chips) x.set(x == c);
-                    fillShow(eps, show, seasons.get(season));
+                    fillShow(eps, show, seasons.get(season), left);
                 });
                 chips.add(c);
                 tabsRow.addView(c, ui.margins(WRAP, WRAP, 0, 0, 10, 0));
             }
-            fillShow(eps, show, seasons.firstEntry().getValue());
+            fillShow(eps, show, seasons.firstEntry().getValue(), left);
             chips.get(0).requestFocus();
         });
     }
 
-    private void fillShow(LinearLayout eps, Iptv.Version show, List<Iptv.Episode> list) {
+    private void fillShow(LinearLayout eps, Iptv.Version show, List<Iptv.Episode> list, java.util.Map<String, String> left) {
         eps.removeAllViews();
-        String name = Iptv.display(show);
+        String name = Iptv.display(show), prefix = Iptv.keyOf(show);
         for (int i = 0; i < list.size(); i++) {
             Iptv.Episode e = list.get(i);
-            String key = "iptv:" + show.source.id + ":s" + show.id + ":" + e.id;
-            org.json.JSONArray next = new org.json.JSONArray();
-            for (int j = i + 1; j < list.size(); j++) {
-                Iptv.Episode n = list.get(j);
-                try {
-                    next.put(new org.json.JSONObject().put("url", Iptv.episodeUrl(n)).put("title", name)
-                            .put("subtitle", "T" + n.season + ":E" + n.number + " · " + n.title)
-                            .put("key", "iptv:" + show.source.id + ":s" + show.id + ":" + n.id));
-                } catch (Exception ignored) {}
-            }
-            boolean seen = PlayerActivity.Resume.position(this, key) > 0;
+            String key = prefix + e.id, was = left.get(e.season + ":" + e.number);
+            org.json.JSONArray next = Iptv.after(list, i, name, prefix);
+            boolean seen = PlayerActivity.Resume.position(this, was == null ? key : was) > 0;
             String label = "E" + e.number + (e.title.isEmpty() ? "" : "  ·  " + e.title) + (seen ? "  ·  continuar" : "");
-            TvUi.Chip c = ui.button(label, false, () -> PlayerActivity.play(this, Iptv.episodeUrl(e), name,
-                    "T" + e.season + ":E" + e.number + " · " + e.title, key, show.icon, "tv", 0, next));
+            TvUi.Chip c = ui.button(label, false, () -> {
+                PlayerActivity.Resume.move(this, was, key);   // left in another list: goes on from there
+                PlayerActivity.play(this, Iptv.episodeUrl(e), name, e.subtitle(), key, show.icon, "tv", 0, next, show.tag());
+            });
             eps.addView(c, ui.margins(WRAP, WRAP, 0, 0, 0, 12));
         }
     }

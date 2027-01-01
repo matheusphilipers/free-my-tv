@@ -13,7 +13,7 @@ Tudo o que mudou no Free My TV, da versão mais nova para a mais antiga. O que e
   mostram cada passo: celular conectado, conectando, lista adicionada ou o que deu errado.
 - **Escolher a fonte em filmes e séries.** Na página do título, o botão *Fonte* troca a lista (e a qualidade); no player,
   segurando o OK ou no botão *Fonte*, o filme ou episódio continua do mesmo ponto na outra lista. A escolha fica valendo
-  para aquele título. Se a lista não abrir, o player tenta a próxima sozinho.
+  para aquele título. Se a lista não abrir, o player tenta a próxima sozinho. Vale também no modo leve.
 - **Link M3U completo num campo só:** servidor, usuário e senha saem dele.
 
 ### Alterado

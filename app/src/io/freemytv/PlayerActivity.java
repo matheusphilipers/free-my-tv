@@ -851,9 +851,15 @@ public class PlayerActivity extends Activity implements Player.Listener {
         int tmdb = i.getIntExtra("tmdb", 0);
         vodNow = i.getStringExtra("version");
         if (vodNow == null) vodNow = Resume.version(this, key);
-        if (tmdb <= 0 || kind == null) { vod = new ArrayList<>(); return; }
-        final String from = url;
-        Movies.get(this).run(() -> Iptv.get(this).versions(Movies.get(this).detail(kind, tmdb).t), list -> {
+        if (kind == null) { vod = new ArrayList<>(); return; }
+        final String from = url, playing = key;
+        Movies.get(this).run(() -> {
+            Iptv iptv = Iptv.get(this);
+            if (tmdb > 0) return iptv.versions(Movies.get(this).detail(kind, tmdb).t);
+            iptv.awaitLoaded();
+            Iptv.Version v = iptv.fromKey(playing);   // straight from a list (light mode)
+            return v == null ? new ArrayList<Iptv.Version>() : iptv.alike(v);
+        }, list -> {
             if (ask != vodAsk || isFinishing() || player == null) return;
             vod = list == null ? new ArrayList<>() : list;
             Iptv.Source src = Iptv.get(this).sourceOf(from);
@@ -879,7 +885,8 @@ public class PlayerActivity extends Activity implements Player.Listener {
         List<Iptv.Version> all = vod;
         ChannelMenu.sources(this, getIntent().getStringExtra("title"), "Continua de onde está. A que você escolher fica valendo para " + (show ? "esta série." : "este filme."),
                 ChannelMenu.labels(all), now, k -> {
-                    Iptv.get(this).pick(show ? "tv" : "movie", getIntent().getIntExtra("tmdb", 0), all.get(k));
+                    int tmdb = getIntent().getIntExtra("tmdb", 0);
+                    if (tmdb > 0) Iptv.get(this).pick(show ? "tv" : "movie", tmdb, all.get(k)); else Iptv.get(this).pick(all.get(k));
                     vodTried.clear();
                     switchVod(all.get(k), false);
                 });
@@ -915,11 +922,14 @@ public class PlayerActivity extends Activity implements Player.Listener {
         spinner.setVisibility(View.VISIBLE);
         showOverlay();
         player.stop();   // a list with one screen needs the previous connection closed
+        boolean direct = now.getIntExtra("tmdb", 0) <= 0;   // straight from the list: the key names the list's item
         if (!"tv".equals(now.getStringExtra("kind"))) {
             String sub = now.getStringExtra("subtitle") == null ? "" : now.getStringExtra("subtitle");
             String year = sub.matches("^\\d{4} · .*") ? sub.substring(0, 7) : "";
             handler.postDelayed(() -> {
-                if (ask == vodAsk && !isFinishing()) openVod(v, new Intent(now).putExtra("url", Iptv.movieUrl(v)).putExtra("subtitle", year + v.label()), at);
+                if (ask == vodAsk && !isFinishing()) openVod(v, new Intent(now).putExtra("url", Iptv.movieUrl(v))
+                        .putExtra("subtitle", direct ? v.label() + " · " + v.source.name : year + v.label())
+                        .putExtra("key", direct ? Iptv.keyOf(v) : now.getStringExtra("key")), at);
             }, 1000);
             return;
         }
@@ -937,7 +947,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
                 return;
             }
             Iptv.Episode e = list.get(k);
-            String prefix = "tv:" + now.getIntExtra("tmdb", 0) + ":";
+            String prefix = direct ? Iptv.keyOf(v) : "tv:" + now.getIntExtra("tmdb", 0) + ":";
             openVod(v, new Intent(now).putExtra("url", Iptv.episodeUrl(e)).putExtra("subtitle", e.subtitle()).putExtra("key", prefix + e.id)
                     .putExtra("next", Iptv.after(list, k, now.getStringExtra("title"), prefix).toString()), at);
         });

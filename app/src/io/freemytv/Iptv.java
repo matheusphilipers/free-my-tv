@@ -1151,6 +1151,50 @@ final class Iptv {
         return pickedFirst(out, prefs.getString("pick " + t.kind + "#" + t.id, null));
     }
 
+    /**
+     * The same film or show in all your lists, without TMDB (light mode, or a title TMDB doesn't know): by the lists' own
+     * TMDB number, or by the name as read, with the same year when both tell it. Goes through the lists: off the main thread.
+     */
+    List<Version> alike(Version of) {
+        List<Version> out = new ArrayList<>();
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        java.util.Set<String> seen = new java.util.HashSet<>();   // an item can be in two categories
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet()) {
+                if (!e.getKey().startsWith(of.kind + "|")) continue;
+                for (Version v : e.getValue()) if (sameTitle(of, v) && seen.add(v.tag())) out.add(v);
+            }
+        sort(out);
+        return pickedFirst(out, prefs.getString("pick " + of.kind + ":" + of.title, null));
+    }
+
+    static boolean sameTitle(Version a, Version b) {
+        if (a == b) return true;
+        if (a.tmdb > 0 && b.tmdb > 0) return a.tmdb == b.tmdb;
+        return !a.title.isEmpty() && a.title.equals(b.title) && (a.year.isEmpty() || b.year.isEmpty() || a.year.equals(b.year));
+    }
+
+    /** The choice for a title played straight from the lists (see pick below). */
+    void pick(Version v) { prefs.edit().putString("pick " + v.kind + ":" + v.title, v.tag()).apply(); }
+
+    /** How an item played straight from a list is saved: "iptv:LIST:ID" a film, "iptv:LIST:sID:" + the episode a show. */
+    static String keyOf(Version v) { return "iptv:" + v.source.id + ":" + (v.kind.equals("tv") ? "s" + v.id + ":" : v.id); }
+
+    /** The item a key like that belongs to, or null (another kind of key, or its list is gone). */
+    Version fromKey(String key) {
+        String[] p = key == null ? new String[0] : key.split(":");
+        if (p.length < 3 || !p[0].equals("iptv")) return null;
+        boolean show = p[2].startsWith("s");
+        String tag = p[1] + ":" + (show ? p[2].substring(1) : p[2]);
+        List<Map<String, List<Version>>> all;
+        synchronized (this) { all = new ArrayList<>(categories.values()); }
+        for (Map<String, List<Version>> cats : all)
+            for (Map.Entry<String, List<Version>> e : cats.entrySet())
+                if (e.getKey().startsWith(show ? "tv|" : "movie|")) for (Version v : e.getValue()) if (v.tag().equals(tag)) return v;
+        return null;
+    }
+
     /** The list and version someone chose for a title (Fonte): it stays the first one for it. */
     void pick(String kind, int tmdb, Version v) {
         if (tmdb > 0) prefs.edit().putString("pick " + kind + "#" + tmdb, v.tag()).apply();
